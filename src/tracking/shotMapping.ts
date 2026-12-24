@@ -1,0 +1,151 @@
+import { clamp, lerp, regressionSlope, type Vec2 } from '../lib/vec'
+import type { ArmSample } from './landmarks'
+
+/** Ring buffer of recent arm samples with timestamps (ms). */
+export class MotionHistory {
+  private samples: ArmSample[] = []
+  private readonly keepMs: number
+
+  constructor(keepMs = 1200) {
+    this.keepMs = keepMs
+  }
+
+  push(s: ArmSample) {
+    const last = this.samples[this.samples.length - 1]
+    // drop out-of-order / duplicate timestamps (camera frames may repeat)
+    if (last && s.t <= last.t) return
+    this.samples.push(s)
+    const cutoff = s.t - this.keepMs
+    while (this.samples.length && this.samples[0].t < cutoff) this.samples.shift()
+  }
+
+  clear() {
+    this.samples = []
+  }
+
+  get length() {
+    return this.samples.length
+  }
+
+  latest(): ArmSample | undefined {
+    return this.samples[this.samples.length - 1]
+  }
+
+  /** Samples with t in [tEnd - windowMs, tEnd]. */
+  window(tEnd: number, windowMs: number): ArmSample[] {
+    return this.samples.filter((s) => s.t <= tEnd && s.t >= tEnd - windowMs)
+  }
+}
+
+export interface ReleaseFeatures {
+  /** wrist velocity, shoulder widths / second (x = player's right, y = up) */
+  wristVel: Vec2
+  /** elbow angle change rate, degrees / second (positive = extending) */
+  extensionRate: number
+  elbowAngle: number
+  elevation: number
+  /** combined motion speed used for power, shoulder widths / second */
+  motionSpeed: number
+  sampleCount: number
+}
+
+export const RELEASE_WINDOW_MS = 160
+/** deg/s of elbow extension that counts as 1 shoulder-width/s of motion */
+const EXTENSION_TO_SPEED = 300
+
+/**
+ * Measures the arm motion right before the fingers opened. Uses a least-squares fit over
+ * timestamped samples, so the result doesn't depend on the camera frame rate.
+ */
+export function computeReleaseFeatures(
+  history: MotionHistory,
+  releaseTime: number,
+  windowMs = RELEASE_WINDOW_MS,
+): ReleaseFeatures | null {
+  let win = history.window(releaseTime, windowMs)
+  if (win.length < 2) win = history.window(releaseTime, windowMs * 2)
+  if (win.length < 2) return null
+  const ts = win.map((s) => s.t / 1000)
+  const vx = regressionSlope(ts, win.map((s) => s.wrist.x))
+  const vy = regressionSlope(ts, win.map((s) => s.wrist.y))
+  const extensionRate = regressionSlope(ts, win.map((s) => s.elbowAngle))
+  const last = win[win.length - 1]
+  const motionSpeed = Math.hypot(vx, Math.max(vy, 0)) + Math.max(extensionRate, 0) / EXTENSION_TO_SPEED
+  return {
+    wristVel: { x: vx, y: vy },
+    extensionRate,
+    elbowAngle: last.elbowAngle,
+    elevation: last.elevation,
+    motionSpeed,
+    sampleCount: win.length,
+  }
+}
+
+export interface ShotCalibration {
+  /** motionSpeed (shoulder widths/s) of the player's "normal" shot → maps to power 0.5 */
+  referenceSpeed: number
+  /** user sensitivity multiplier */
+  sensitivity: number
+  /** natural sideways bias of the player's shot (degrees), subtracted from yaw */
+  yawBias: number
+  /** releases weaker than this are treated as "not a shot" */
+  minPower: number
+}
+
+export const DEFAULT_CALIBRATION: ShotCalibration = {
+  referenceSpeed: 4,
+  sensitivity: 1,
+  yawBias: 0,
+  minPower: 0.12,
+}
+
+export const SPEED_MIN = 3.5
+export const SPEED_MAX = 12
+export const PITCH_MIN = 32
+export const PITCH_MAX = 68
+export const YAW_LIMIT = 15
+
+export interface ShotParams {
+  /** 0..1.25 */
+  power: number
+  /** ball launch speed, m/s */
+  speed: number
+  /** launch angle above horizontal, degrees */
+  pitchDeg: number
+  /** sideways angle, degrees (positive = right) */
+  yawDeg: number
+  hints: string[]
+  features: ReleaseFeatures | null
+}
+
+/** Raw yaw (before bias) from sideways wrist motion. */
+export function rawYaw(f: ReleaseFeatures): number {
+  return (Math.atan2(f.wristVel.x, Math.max(f.wristVel.y, 1)) * 180) / Math.PI * 0.6
+}
+
+/**
+ * Maps the measured arm motion to launch parameters:
+ * - power ← wrist speed + elbow extension speed (relative to calibrated reference)
+ * - power penalty ← elbow not extended at release
+ * - launch angle ← arm elevation at release
+ * - left/right ← sideways wrist velocity
+ */
+export function mapFeaturesToShot(f: ReleaseFeatures, cal: ShotCalibration = DEFAULT_CALIBRATION): ShotParams {
+  const hints: string[] = []
+  let power = clamp((0.5 * f.motionSpeed * cal.sensitivity) / Math.max(cal.referenceSpeed, 0.1), 0, 1.25)
+  if (f.elbowAngle < 130) {
+    power *= lerp(0.6, 1, clamp((f.elbowAngle - 90) / 40, 0, 1))
+    hints.push('팔을 끝까지 펴면서 던지세요')
+  }
+  const pitchDeg = clamp(20 + 0.5 * f.elevation, PITCH_MIN, PITCH_MAX)
+  if (f.elevation < 25) hints.push('팔을 더 위로 뻗어 보세요')
+  const yawDeg = clamp(rawYaw(f) - cal.yawBias, -YAW_LIMIT, YAW_LIMIT)
+  return {
+    power,
+    speed: SPEED_MIN + Math.min(power, 1.25) * (SPEED_MAX - SPEED_MIN),
+    pitchDeg,
+    yawDeg,
+    hints,
+    features: f,
+  }
+}
