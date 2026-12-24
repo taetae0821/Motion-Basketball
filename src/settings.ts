@@ -2,7 +2,12 @@ import { useSyncExternalStore } from 'react'
 import { ASSIST_LEVELS, type AssistName } from './game/physics'
 import type { ShootingHand } from './tracking/landmarks'
 import { DEFAULT_PINCH } from './tracking/pinch'
-import { DEFAULT_CALIBRATION, type ShotCalibration, type ShotTrigger } from './tracking/shotMapping'
+import {
+  DEFAULT_CALIBRATION,
+  DEFAULT_SNAP_REF_SPEED,
+  type ShotCalibration,
+  type ShotTrigger,
+} from './tracking/shotMapping'
 import { DEFAULT_AIM_NEUTRAL, DEFAULT_FLICK } from './tracking/wristSnap'
 import type { ControllerOptions } from './tracking/shotController'
 import type { Vec2 } from './lib/vec'
@@ -23,7 +28,17 @@ export interface Settings {
   trigger: ShotTrigger
   /** degrees of forward wrist bend change that count as a snap */
   flickDelta: number
+  /** minimum snap speed, deg/s (learned) */
+  flickMinSpeed: number
+  /** the snap must end at least this far forward, deg (learned) */
+  flickMinEnd: number
+  /** time window of one snap, ms (learned) */
+  flickWindow: number
   flickInvert: boolean
+  /** the user's typical snap speed (deg/s) → power 0.5 (learned) */
+  snapRefSpeed: number
+  /** result of the last personal snap learning, for display */
+  snapLearned: { tpr: number; fpr: number; positives: number; negatives: number } | null
   /** aim (sideways angle + arc) with the non-shooting hand */
   offHandAim: boolean
   aimNeutral: Vec2
@@ -40,7 +55,12 @@ export const DEFAULT_SETTINGS: Settings = {
   pinchOpen: DEFAULT_PINCH.openThreshold,
   trigger: 'snap',
   flickDelta: DEFAULT_FLICK.delta,
+  flickMinSpeed: DEFAULT_FLICK.minSpeed,
+  flickMinEnd: DEFAULT_FLICK.minEnd,
+  flickWindow: DEFAULT_FLICK.windowMs,
   flickInvert: false,
+  snapRefSpeed: DEFAULT_SNAP_REF_SPEED,
+  snapLearned: null,
   offHandAim: true,
   aimNeutral: { ...DEFAULT_AIM_NEUTRAL },
 }
@@ -50,8 +70,9 @@ export function controllerOptions(s: Settings): Partial<ControllerOptions> {
   return {
     trigger: s.trigger,
     pinch: { closeThreshold: s.pinchClose, openThreshold: s.pinchOpen },
-    flick: { delta: s.flickDelta },
+    flick: { delta: s.flickDelta, minSpeed: s.flickMinSpeed, minEnd: s.flickMinEnd, windowMs: s.flickWindow },
     flickInvert: s.flickInvert,
+    snapRefSpeed: s.snapRefSpeed,
     offHandAim: s.offHandAim,
     aimNeutral: s.aimNeutral,
   }
@@ -90,7 +111,15 @@ export function loadSettings(): Settings {
       pinchOpen: num(raw.pinchOpen, d.pinchOpen, 0.15, 1.2),
       trigger: raw.trigger === 'pinch' ? 'pinch' : 'snap',
       flickDelta: num(raw.flickDelta, d.flickDelta, 15, 90),
+      flickMinSpeed: num(raw.flickMinSpeed, d.flickMinSpeed, 0, 3000),
+      flickMinEnd: num(raw.flickMinEnd, d.flickMinEnd, -90, 0),
+      flickWindow: num(raw.flickWindow, d.flickWindow, 100, 800),
       flickInvert: raw.flickInvert === true,
+      snapRefSpeed: num(raw.snapRefSpeed, d.snapRefSpeed, 50, 5000),
+      snapLearned:
+        raw.snapLearned && typeof raw.snapLearned.tpr === 'number' && typeof raw.snapLearned.fpr === 'number'
+          ? raw.snapLearned
+          : null,
       offHandAim: raw.offHandAim ?? d.offHandAim,
       aimNeutral: {
         x: num(raw.aimNeutral?.x, d.aimNeutral.x, -3, 3),

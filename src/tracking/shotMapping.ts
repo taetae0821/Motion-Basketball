@@ -125,6 +125,8 @@ export interface ShotParams {
   features: ReleaseFeatures | null
   /** true when arc / sideways angle came from the off-hand aim */
   aimed: boolean
+  /** wrist snap that fired the shot (snap mode) */
+  snap?: { amount: number; speed: number }
 }
 
 export type ShotTrigger = 'snap' | 'pinch'
@@ -171,5 +173,31 @@ export function mapFeaturesToShot(
     yawDeg,
     hints,
     features: f,
+  }
+}
+
+/** Default wrist-snap speed (deg/s) that maps to power 0.5, until the user's own snaps are learned. */
+export const DEFAULT_SNAP_REF_SPEED = 400
+
+/**
+ * Wrist-only shot: power comes from how fast the wrist snapped (relative to the user's learned
+ * snap speed); direction and arc come from the off-hand aim, or straight / default arc without it.
+ */
+export function mapSnapToShot(
+  snap: { amount: number; speed: number },
+  cal: ShotCalibration = DEFAULT_CALIBRATION,
+  refSpeed = DEFAULT_SNAP_REF_SPEED,
+  aim: Aim | null = null,
+): ShotParams {
+  const power = clamp((0.5 * snap.speed * cal.sensitivity) / Math.max(refSpeed, 1), 0, 1.25)
+  return {
+    power,
+    speed: SPEED_MIN + power * (SPEED_MAX - SPEED_MIN),
+    arcDeg: aim ? aim.arcDeg : 0,
+    yawDeg: aim ? aim.yawDeg : 0,
+    hints: [],
+    features: null,
+    aimed: aim !== null,
+    snap: { amount: snap.amount, speed: snap.speed },
   }
 }

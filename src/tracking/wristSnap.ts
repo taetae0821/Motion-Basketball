@@ -36,15 +36,22 @@ export interface FlickOptions {
   windowMs: number
   /** the hand must end at least this far forward (deg) */
   minEnd: number
+  /** minimum average snap speed (deg/s) */
+  minSpeed: number
 }
 
-export const DEFAULT_FLICK: FlickOptions = { delta: 40, windowMs: 250, minEnd: 0 }
+export const DEFAULT_FLICK: FlickOptions = { delta: 40, windowMs: 250, minEnd: 0, minSpeed: 0 }
 
 export interface FlickResult {
   fired: boolean
   /** bend change of the detected snap (deg) */
   amount: number
+  /** average bend speed of the snap (deg/s) */
+  speed: number
 }
+
+/** Average speed of a bend change that took `dtMs` (at least one ~60 fps frame). */
+export const snapSpeed = (amount: number, dtMs: number) => (amount / Math.max(dtMs, 16)) * 1000
 
 /**
  * Detects a quick forward wrist snap: the bend rises by ≥ delta within windowMs and ends
@@ -68,18 +75,25 @@ export class WristFlickDetector {
   }
 
   update(flex: number | null, t: number): FlickResult {
-    const { windowMs, delta, minEnd } = this.options
+    const { windowMs, delta, minEnd, minSpeed } = this.options
     while (this.hist.length && this.hist[0].t < t - windowMs) this.hist.shift()
-    if (flex === null) return { fired: false, amount: 0 }
+    if (flex === null) return { fired: false, amount: 0, speed: 0 }
     let min = flex
-    for (const h of this.hist) min = Math.min(min, h.flex)
+    let tMin = t
+    for (const h of this.hist) {
+      if (h.flex <= min && h.t < t) {
+        min = h.flex
+        tMin = h.t
+      }
+    }
     this.hist.push({ t, flex })
     const amount = flex - min
-    if (amount >= delta && flex >= minEnd) {
+    const speed = snapSpeed(amount, t - tMin)
+    if (amount >= delta && flex >= minEnd && speed >= minSpeed) {
       this.hist = []
-      return { fired: true, amount }
+      return { fired: true, amount, speed }
     }
-    return { fired: false, amount }
+    return { fired: false, amount, speed }
   }
 }
 

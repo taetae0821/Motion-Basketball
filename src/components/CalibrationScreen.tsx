@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { controllerOptions, DEFAULT_SETTINGS, offHandName, useSessionStatus, type Settings } from '../settings'
 import type { ArmSample } from '../tracking/landmarks'
 import { isAboveHead, type Aim } from '../tracking/wristSnap'
+import {
+  CANDIDATE_MIN_AMOUNT,
+  learnSnapModel,
+  SnapCandidateFinder,
+  type SnapCandidate,
+} from '../tracking/snapLearning'
 import { ShotController } from '../tracking/shotController'
 import { rawYaw, type ReleaseFeatures } from '../tracking/shotMapping'
 import type { WebcamSession } from '../tracking/webcamSession'
@@ -34,6 +40,18 @@ interface Live {
 const fmtDeg = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v)}°`
 
 const REF_SHOTS = 3
+/** wrist snaps to record for learning */
+const LEARN_SNAPS = 6
+/** seconds of ordinary movement to record */
+const LEARN_OTHER_SEC = 10
+
+type LearnPhase = 'idle' | 'snaps' | 'others'
+
+/** snaps recorded so far = the larger of the two directions (the other one is the wind-up) */
+const snapProgress = (cs: SnapCandidate[]) => {
+  const big = cs.filter((c) => c.amount >= CANDIDATE_MIN_AMOUNT + 3)
+  return Math.max(big.filter((c) => c.dir === 1).length, big.filter((c) => c.dir === -1).length)
+}
 
 export function CalibrationScreen({ session, settings, onChange, onDone, onPlay }: Props) {
   const { status, delegate } = useSessionStatus(session)
@@ -47,6 +65,19 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
   const settingsRef = useRef(settings)
   const recordingRef = useRef(false)
   const samplesRef = useRef<ReleaseFeatures[]>([])
+  const [learn, setLearn] = useState<{ phase: LearnPhase; snaps: number; others: number; secondsLeft: number }>({
+    phase: 'idle',
+    snaps: 0,
+    others: 0,
+    secondsLeft: 0,
+  })
+  const learnRef = useRef({
+    phase: 'idle' as LearnPhase,
+    finder: new SnapCandidateFinder(),
+    snaps: [] as SnapCandidate[],
+    others: [] as SnapCandidate[],
+    othersStart: 0,
+  })
 
   useEffect(() => {
     settingsRef.current = settings
@@ -73,12 +104,61 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
       const events = c.update(a.frame)
       const nowClosed = snapMode ? c.state === 'holding' : c.pinch.closed
       offArmRef.current = a.frame.offArm ?? null
+
+      // personal snap learning: cut the raw wrist-bend stream into candidate movements
+      const L = learnRef.current
+      if (L.phase !== 'idle') {
+        const arm = a.arm.sample
+        const cand = L.finder.update(a.arm.ok ? a.flex : null, a.frame.t, arm ? isAboveHead(arm) : false)
+        if (cand) (L.phase === 'snaps' ? L.snaps : L.others).push(cand)
+        if (L.phase === 'snaps') {
+          const n = snapProgress(L.snaps)
+          if (n >= LEARN_SNAPS) {
+            L.phase = 'idle'
+            setLearn({ phase: 'idle', snaps: n, others: 0, secondsLeft: 0 })
+            setMessage(
+              `손목 스냅 ${n}회 기록 완료. 이제 「② 일반 동작 기록」을 눌러 슛이 아닌 손 움직임을 ${LEARN_OTHER_SEC}초 동안 보여 주세요.`,
+            )
+          } else if (cand) setLearn((p) => ({ ...p, snaps: n }))
+        } else if (L.phase === 'others') {
+          const left = LEARN_OTHER_SEC - (a.frame.t - L.othersStart) / 1000
+          if (left <= 0) {
+            L.phase = 'idle'
+            const model = learnSnapModel(L.snaps, L.others)
+            setLearn({ phase: 'idle', snaps: snapProgress(L.snaps), others: L.others.length, secondsLeft: 0 })
+            if (!model) {
+              setMessage('손목 스냅이 충분히 기록되지 않았습니다. ①부터 다시 해 주세요.')
+            } else {
+              const cur = settingsRef.current
+              onChange({
+                ...cur,
+                flickInvert: model.invert,
+                flickDelta: model.flick.delta,
+                flickMinSpeed: model.flick.minSpeed,
+                flickMinEnd: model.flick.minEnd,
+                flickWindow: model.flick.windowMs,
+                snapRefSpeed: model.refSpeed,
+                snapLearned: { tpr: model.tpr, fpr: model.fpr, positives: model.positives, negatives: model.negatives },
+              })
+              setMessage(
+                `학습 완료! 내 스냅 ${Math.round(model.tpr * model.positives)}/${model.positives}회 인식, ` +
+                  `일반 동작 오인식 ${Math.round(model.fpr * model.negatives)}/${model.negatives}회. ` +
+                  `기준: ${model.flick.delta}° 이상, ${model.flick.minSpeed}°/s 이상` +
+                  (model.invert ? ' (방향 반전 적용)' : ''),
+              )
+            }
+          } else {
+            const sec = Math.ceil(left)
+            setLearn((p) => (p.secondsLeft === sec && p.others === L.others.length ? p : { ...p, secondsLeft: sec, others: L.others.length }))
+          }
+        }
+      }
       if (!snapMode && !wasClosed && nowClosed) setSeen((s) => (s.close ? s : { ...s, close: true }))
       if (!snapMode && wasClosed && !nowClosed) setSeen((s) => (s.open ? s : { ...s, open: true }))
       for (const e of events) {
         if (snapMode && e.type === 'grab') setSeen((s) => (s.close ? s : { ...s, close: true }))
         if (snapMode && e.type === 'release') setSeen((s) => (s.open ? s : { ...s, open: true }))
-        if (e.type === 'hint') setMessage(e.message)
+        if (e.type === 'hint' && learnRef.current.phase === 'idle') setMessage(e.message)
         if (e.type === 'release') {
           const f = e.shot.features
           if (recordingRef.current && f) {
@@ -99,6 +179,11 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             } else setMessage(`${next.length}/${REF_SHOTS}회 기록됨 (속도 ${f.motionSpeed.toFixed(1)})`)
           } else if (f) {
             setMessage(`슛 감지: 손목 속도 ${f.motionSpeed.toFixed(1)} · 팔꿈치 ${Math.round(f.elbowAngle)}°`)
+          } else if (e.shot.snap && learnRef.current.phase === 'idle') {
+            const sn = e.shot.snap
+            setMessage(
+              `손목 스냅 슛 감지: ${Math.round(sn.amount)}° · ${Math.round(sn.speed)}°/s → 파워 ${Math.round(e.shot.power * 100)}%`,
+            )
           }
           window.clearTimeout(timer)
           timer = window.setTimeout(() => c.armNext(), 500)
@@ -277,50 +362,119 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             </section>
           )}
 
-          <section className="card">
-            <h2>기준 슛 기록</h2>
-            <p className="muted small">
-              평소처럼 편하게 슛 동작을 {REF_SHOTS}번 해 주세요. 그 동작의 속도가 "중간 힘"이 되고, 자연스럽게 휘는 좌우
-              방향은 보정됩니다.
-            </p>
-            <div className="row gap">
-              <button
-                className="primary"
-                disabled={status !== 'running' || recording}
-                onClick={() => {
-                  samplesRef.current = []
-                  setSamples([])
-                  recordingRef.current = true
-                  setRecording(true)
-                  setMessage('기록 중… 공을 잡고 슛 동작을 해 주세요.')
-                  controller.current.reset()
-                }}
-              >
-                {recording ? `기록 중 (${samples.length}/${REF_SHOTS})` : '기준 슛 기록 시작'}
-              </button>
-              <button
-                onClick={() => {
-                  recordingRef.current = false
-                  setRecording(false)
-                  onChange({
-                    ...DEFAULT_SETTINGS,
-                    hand: settings.hand,
-                    inputMode: settings.inputMode,
-                    assist: settings.assist,
-                    trigger: settings.trigger,
-                    offHandAim: settings.offHandAim,
-                  })
-                  setMessage('기본값으로 되돌렸습니다.')
-                }}
-              >
-                기본값
-              </button>
-            </div>
-            {message && <p className="message">{message}</p>}
-            <p className="muted small">
-              현재 기준 속도 {settings.calibration.referenceSpeed.toFixed(1)} · 좌우 보정 {settings.calibration.yawBias.toFixed(1)}°
-            </p>
-          </section>
+          {snap ? (
+            <section className="card">
+              <h2>손목 학습</h2>
+              <p className="muted small">
+                내 손목 스냅과 평소 손 움직임을 기록해, 그 둘을 가장 잘 구분하는 기준(꺾는 각도·속도·방향)을 자동으로
+                찾습니다. 학습 후에는 손목 스냅만 슛으로 인식하고, 스냅 속도로 힘을 정합니다.
+              </p>
+              <ol className="small learn-steps">
+                <li className={learn.snaps >= LEARN_SNAPS ? 'ok' : ''}>
+                  손을 머리 위로 올리고 실제 슛처럼 손목을 뒤로 젖혔다가 앞으로 꺾기를 {LEARN_SNAPS}번 ({learn.snaps}/
+                  {LEARN_SNAPS})
+                </li>
+                <li>
+                  {LEARN_OTHER_SEC}초 동안 슛이 <b>아닌</b> 동작: 손 흔들기, 손 올렸다 내리기, 손목 돌리기, 머리 만지기 등
+                  {learn.phase === 'others' && ` (남은 시간 ${learn.secondsLeft}초 · 동작 ${learn.others}개)`}
+                </li>
+              </ol>
+              <div className="row gap">
+                <button
+                  className="primary"
+                  disabled={status !== 'running' || learn.phase !== 'idle'}
+                  onClick={() => {
+                    const L = learnRef.current
+                    L.phase = 'snaps'
+                    L.snaps = []
+                    L.others = []
+                    L.finder.reset()
+                    setLearn({ phase: 'snaps', snaps: 0, others: 0, secondsLeft: 0 })
+                    setMessage(`손목 스냅을 ${LEARN_SNAPS}번 해 주세요. 한 번 꺾을 때마다 잠깐 멈췄다가 다시 하세요.`)
+                  }}
+                >
+                  {learn.phase === 'snaps' ? `스냅 기록 중 (${learn.snaps}/${LEARN_SNAPS})` : '① 손목 스냅 기록'}
+                </button>
+                <button
+                  disabled={status !== 'running' || learn.phase !== 'idle' || learn.snaps < LEARN_SNAPS}
+                  onClick={() => {
+                    const L = learnRef.current
+                    L.phase = 'others'
+                    L.others = []
+                    L.finder.reset()
+                    L.othersStart = performance.now()
+                    setLearn((p) => ({ ...p, phase: 'others', others: 0, secondsLeft: LEARN_OTHER_SEC }))
+                    setMessage('슛하지 말고 평소처럼 손을 움직여 주세요.')
+                  }}
+                >
+                  {learn.phase === 'others' ? `기록 중… ${learn.secondsLeft}초` : '② 일반 동작 기록'}
+                </button>
+                {learn.phase !== 'idle' && (
+                  <button
+                    onClick={() => {
+                      learnRef.current.phase = 'idle'
+                      setLearn((p) => ({ ...p, phase: 'idle' }))
+                      setMessage('학습을 취소했습니다.')
+                    }}
+                  >
+                    취소
+                  </button>
+                )}
+              </div>
+              {message && <p className="message">{message}</p>}
+              <p className="muted small">
+                {settings.snapLearned
+                  ? `학습됨 · 내 스냅 인식률 ${Math.round(settings.snapLearned.tpr * 100)}% · 일반 동작 오인식 ${Math.round(settings.snapLearned.fpr * 100)}%`
+                  : '아직 학습하지 않음 (기본 기준 사용)'}{' '}
+                · 기준 {settings.flickDelta}°, {settings.flickMinSpeed}°/s 이상 · 기준 스냅 속도 {Math.round(settings.snapRefSpeed)}°/s
+              </p>
+            </section>
+          ) : (
+            <section className="card">
+              <h2>기준 슛 기록</h2>
+              <p className="muted small">
+                평소처럼 편하게 슛 동작을 {REF_SHOTS}번 해 주세요. 그 동작의 속도가 "중간 힘"이 되고, 자연스럽게 휘는 좌우
+                방향은 보정됩니다.
+              </p>
+              <div className="row gap">
+                <button
+                  className="primary"
+                  disabled={status !== 'running' || recording}
+                  onClick={() => {
+                    samplesRef.current = []
+                    setSamples([])
+                    recordingRef.current = true
+                    setRecording(true)
+                    setMessage('기록 중… 공을 잡고 슛 동작을 해 주세요.')
+                    controller.current.reset()
+                  }}
+                >
+                  {recording ? `기록 중 (${samples.length}/${REF_SHOTS})` : '기준 슛 기록 시작'}
+                </button>
+                <button
+                  onClick={() => {
+                    recordingRef.current = false
+                    setRecording(false)
+                    onChange({
+                      ...DEFAULT_SETTINGS,
+                      hand: settings.hand,
+                      inputMode: settings.inputMode,
+                      assist: settings.assist,
+                      trigger: settings.trigger,
+                      offHandAim: settings.offHandAim,
+                    })
+                    setMessage('기본값으로 되돌렸습니다.')
+                  }}
+                >
+                  기본값
+                </button>
+              </div>
+              {message && <p className="message">{message}</p>}
+              <p className="muted small">
+                현재 기준 속도 {settings.calibration.referenceSpeed.toFixed(1)} · 좌우 보정 {settings.calibration.yawBias.toFixed(1)}°
+              </p>
+            </section>
+          )}
 
           <section className="card">
             <h2>세부 조정</h2>

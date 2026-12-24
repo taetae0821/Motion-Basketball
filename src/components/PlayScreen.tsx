@@ -38,7 +38,7 @@ const DEV_OPTIONS = { trigger: 'pinch', offHandAim: false } as const
 const fmtDeg = (v: number, digits = 0) => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}°`
 
 const MISS_TEXT: Record<NonNullable<ShotResult['missHint']>, string> = {
-  short: '짧았어요 — 조금 더 빠르게 팔을 뻗으세요',
+  short: '짧았어요 — 조금 더 빠르게 던지세요',
   long: '길었어요 — 조금 더 부드럽게',
   left: '왼쪽으로 빗나갔어요',
   right: '오른쪽으로 빗나갔어요',
@@ -347,7 +347,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
               ? `⚠️ ${tracking.problem}`
               : tracking.holding
                 ? snap
-                  ? '🏀 준비 — 팔을 위로 뻗으며 머리 위에서 손목을 앞으로 꺾으세요'
+                  ? '🏀 준비 — 머리 위에서 손목을 앞으로 탁 꺾으세요'
                   : '🏀 공을 잡았습니다 — 팔을 뻗으며 손가락을 떼세요'
                 : snap
                   ? '🙌 슛하는 손을 머리 위로 올려 공을 잡으세요'

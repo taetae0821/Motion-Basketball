@@ -3,7 +3,9 @@ import { PinchDetector, type PinchOptions } from './pinch'
 import {
   computeReleaseFeatures,
   DEFAULT_CALIBRATION,
+  DEFAULT_SNAP_REF_SPEED,
   mapFeaturesToShot,
+  mapSnapToShot,
   MotionHistory,
   type ShotCalibration,
   type ShotParams,
@@ -60,7 +62,7 @@ export const CANCEL_MESSAGES: Record<CancelReason, string> = {
 }
 
 export const SNAP_MESSAGES = {
-  weak: '동작이 너무 약합니다. 팔을 위로 쭉 뻗으면서 손목을 꺾으세요.',
+  weak: '손목 스냅이 너무 약합니다. 손목을 더 빠르게 꺾으세요.',
   tooShort: '손을 올리자마자 꺾었습니다. 잠깐 멈춘 뒤 던지세요.',
   notAboveHead: '손목을 머리 위에서 꺾어야 슛이 됩니다. 손을 더 높이 올리세요.',
 }
@@ -78,6 +80,8 @@ export interface ControllerOptions {
   flickInvert: boolean
   offHandAim: boolean
   aimNeutral: Vec2
+  /** the user's typical snap speed (deg/s) → power 0.5 */
+  snapRefSpeed: number
 }
 
 const DEFAULT_OPTIONS: ControllerOptions = {
@@ -87,6 +91,7 @@ const DEFAULT_OPTIONS: ControllerOptions = {
   flickInvert: false,
   offHandAim: true,
   aimNeutral: DEFAULT_AIM_NEUTRAL,
+  snapRefSpeed: DEFAULT_SNAP_REF_SPEED,
 }
 
 export class ShotController {
@@ -100,6 +105,7 @@ export class ShotController {
   flickInvert: boolean
   offHandAim: boolean
   aimNeutral: Vec2
+  snapRefSpeed: number
   /** last signed wrist bend (after invert), for the UI */
   flex: number | null = null
   private grabTime = 0
@@ -115,6 +121,7 @@ export class ShotController {
     this.flickInvert = o.flickInvert
     this.offHandAim = o.offHandAim
     this.aimNeutral = o.aimNeutral
+    this.snapRefSpeed = o.snapRefSpeed
   }
 
   setOptions(o: Partial<ControllerOptions>) {
@@ -127,6 +134,7 @@ export class ShotController {
     if (o.flickInvert !== undefined) this.flickInvert = o.flickInvert
     if (o.offHandAim !== undefined) this.offHandAim = o.offHandAim
     if (o.aimNeutral) this.aimNeutral = o.aimNeutral
+    if (o.snapRefSpeed) this.snapRefSpeed = o.snapRefSpeed
   }
 
   /** current (smoothed) off-hand aim, null when the off hand is down or aiming is disabled */
@@ -170,7 +178,8 @@ export class ShotController {
 
   /**
    * Wrist-snap mode: raising the shooting hand (with the hand visible) picks the ball up;
-   * snapping the wrist forward while it is above the head shoots.
+   * snapping the wrist forward while it is above the head shoots. Only the wrist decides:
+   * the snap's speed sets the power, the off hand sets direction and arc (arm motion is ignored).
    */
   private updateSnap(frame: TrackingFrame): ShotEvent[] {
     const events: ShotEvent[] = []
@@ -214,8 +223,8 @@ export class ShotController {
           events.push({ type: 'hint', t: frame.t, message: SNAP_MESSAGES.tooShort })
           break
         }
-        const shot = this.makeShot(frame.t)
-        if (!shot) {
+        const shot = mapSnapToShot(snap, this.calibration, this.snapRefSpeed, this.aim)
+        if (shot.power < this.calibration.minPower) {
           events.push({ type: 'hint', t: frame.t, message: SNAP_MESSAGES.weak })
           break
         }
