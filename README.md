@@ -1,76 +1,185 @@
-# React + TypeScript + Vite
+# Motion-Basketball — 모션 농구 챌린지
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+PC 웹캠으로 **어깨·팔꿈치·손목**과 **엄지·검지**를 인식해, 1인칭 3D 코트에서 농구공을 던지는 챌린지 게임입니다.
+손 위치를 마우스처럼 쓰는 방식이 아니라, **팔을 뻗는 속도·팔꿈치를 펴는 정도·팔 높이·좌우로 휘두르는 방향이 슛 결과를 정합니다.**
 
-Currently, two official plugins are available:
+- React 19 + TypeScript + Vite
+- MediaPipe Tasks Vision (사전 학습된 Pose Landmarker lite + Hand Landmarker)
+- Three.js (3D 코트·골대·공·1인칭 카메라)
+- 물리: 단위 테스트로 검증한 자체 계산 (Rapier 미사용)
+- 테스트: Vitest
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+> 🔒 카메라 영상은 브라우저 안에서만 처리됩니다. 서버로 전송하거나 저장하지 않습니다.
 
-## React Compiler
+---
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## 1. 실행 방법 (macOS)
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cd motion-basketball
+npm install
+npm run dev          # http://localhost:5173 을 Chrome 또는 Safari로 열기
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+- `npm run dev`와 `npm run build`는 실행 전에 `npm run setup`(= `scripts/setup-mediapipe.mjs`)을 자동으로 먼저 실행합니다.
+  - `node_modules/@mediapipe/tasks-vision/wasm` → `public/mediapipe/wasm` 복사
+  - 사전 학습 모델 2개(약 13MB)를 `public/mediapipe/models`에 한 번 내려받기
+  - 다운로드에 실패해도 오류로 멈추지 않으며, 앱은 실행 중에 공식 CDN(jsDelivr / Google Storage)에서 모델을 불러옵니다.
+  - `public/mediapipe/`는 `.gitignore`에 포함되어 저장소에 커밋되지 않습니다.
+- 카메라는 보안상 `localhost` 또는 HTTPS에서만 동작합니다.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| 명령 | 설명 |
+| --- | --- |
+| `npm run dev` | 개발 서버 |
+| `npm run build` | 타입 검사 + 프로덕션 빌드 (`dist/`) |
+| `npm run preview` | 빌드 결과 미리보기 |
+| `npm test` | 단위 테스트 (Vitest) |
+| `npm run lint` | ESLint |
+| `npm run setup` | MediaPipe WASM 복사 및 모델 다운로드 |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## 2. 조작 방법
+
+### 웹캠 모션 (기본)
+1. 시작 화면에서 **슛하는 손**(오른손/왼손)을 고릅니다.
+2. **엄지와 검지를 붙이면** 공을 잡습니다. (미리보기의 손가락 연결선이 주황색으로 바뀜)
+3. 공을 잡은 채 팔꿈치를 굽혀 공을 머리 옆으로 가져온 뒤,
+4. **팔을 위·앞으로 쭉 펴면서 엄지와 검지를 떼면** 슛!
+
+| 동작 | 결과 |
+| --- | --- |
+| 손목을 빠르게 뻗고, 팔꿈치를 빠르게 펼수록 | 공이 빠르고 멀리 날아감 |
+| 손가락을 놓을 때 팔꿈치가 덜 펴져 있으면 (130° 미만) | 힘이 줄어듦 ("팔을 끝까지 펴면서 던지세요") |
+| 놓을 때 팔을 높이 들수록 | 아치(발사각)가 높아짐 |
+| 놓을 때 손목이 좌/우로 움직이면 | 공이 좌/우로 휨 |
+| 공을 잡지 않고 손가락만 붙였다 떼거나, 손이 인식되지 않을 때 | 슛 없음 |
+| 팔 움직임 없이 손가락만 떼면 | "동작이 너무 약합니다" 안내 후 다시 잡기 |
+| 공을 잡은 채 0.4초 이상 손/팔 인식이 끊기면 | 공을 놓친 것으로 처리 (슛 아님) |
+
+### 개발용 입력 (웹캠 없이)
+시작 화면의 **입력 방식 → 개발용(마우스·키보드)** 을 선택합니다.
+- **마우스**: 화면 아래쪽에서 누른 채(=손가락 붙이기) 위로 드래그한 뒤 놓으면(=손가락 떼기) 슛.
+  드래그 속도 = 힘, 놓는 높이 = 아치, 좌우 드래그 = 좌우 방향.
+  마우스 위치로 가상의 팔(어깨·팔꿈치·손목)을 만들어 **실제 웹캠과 같은 슛 상태머신·매핑 코드**를 통과합니다.
+- **키보드**: `Space`를 누르고 있으면 파워 게이지가 오르내리고, 떼면 슛. `←/→` 좌우, `↑/↓` 아치. (트래킹을 거치지 않는 결정적 테스트용)
+- 공통: `P`/`Esc` 일시정지, `R` 재시작.
+
+### 챌린지 모드
+| 단계 | 거리 | 통과 조건 | 기회 |
+| --- | --- | --- | --- |
+| 1 | 2.5m | 3골 | 10회 |
+| 2 | 3.5m | 3골 | 10회 |
+| 3 | 4.6m (자유투) | 3골 | 10회 |
+| 4 | 5.8m | 3골 | 12회 |
+| 5 | 6.75m (3점) | 3골 | 12회 |
+| 6 | 8.0m | 3골 | 15회 |
+
+남은 기회로 통과가 불가능해지면 게임 오버입니다. 화면 상단에 단계·거리·이번 단계 성공 수·남은 기회·점수·성공률(성공/시도)이 표시됩니다.
+
+**슛 보정**(시작 화면): 단일 웹캠으로는 실제 힘·깊이를 정확히 잴 수 없어서, 이상적인 슛에 가까운 동작(보통: 속도 ±12%, 좌우 ±5° 이내)은
+골대 쪽으로 끌어당깁니다. 그 범위를 벗어난 만큼은 그대로 남기 때문에 너무 약하면 짧고, 너무 세면 길고, 옆으로 휘두르면 옆으로 빗나갑니다.
+`쉬움 / 보통 / 어려움 / 없음(실제 물리)` 중 고를 수 있습니다.
+
+## 3. 카메라 배치
+
+- 노트북을 책상 위에 두고 화면 정면에서 **약 1.5~2m** 떨어져 섭니다. (서거나 앉아도 되지만 상체 전체가 보여야 함)
+- 미리보기에 **양쪽 어깨, 슛하는 팔의 팔꿈치와 손목, 손가락**이 모두 화면 안에 들어와야 합니다. 팔을 머리 위로 뻗어도 손이 잘리지 않게 카메라를 약간 위로 기울이거나 더 물러나세요.
+- 얼굴·손 쪽이 밝게. 등 뒤에 창문(역광)이 있으면 인식이 떨어집니다.
+- **손바닥(또는 손 옆면)이 카메라를 향하게** 해야 엄지·검지가 잘 보입니다. 주먹을 쥐면 손가락 접촉 판정이 어려워집니다.
+- 미리보기는 거울 모드입니다. 플레이어의 오른쪽 = 화면 오른쪽.
+
+## 4. 보정 방법
+
+시작 화면 → **카메라 보정**.
+
+1. 카메라 권한을 허용하면 인식 모델을 불러옵니다. (처음엔 몇 초 걸림)
+2. 체크리스트가 순서대로 ✔가 되는지 확인합니다: ① 어깨·팔꿈치·손목 ② 슛하는 손 ③ 엄지·검지 붙이기 ④ 떼기.
+3. **팔꿈치 각도**(팔을 펴면 160~180°), **팔 높이**(팔을 머리 위로 뻗으면 70~90°), **손가락 거리 막대**를 보며 인식이 자연스러운지 확인합니다.
+   - 막대가 주황 선 왼쪽이면 잡기, 파란 선 오른쪽이면 놓기. 그 사이에서는 상태가 유지되어 손가락이 조금 흔들려도 공을 놓치지 않습니다.
+   - 손가락을 붙였는데 잡기가 안 되면 **잡기 기준**을 올리고, 저절로 놓치면 **놓기 기준**을 올리세요.
+4. **기준 슛 기록 시작** → 평소처럼 편하게 슛 동작을 3번 합니다. 그 평균 속도가 "중간 힘"이 되고, 자연스럽게 한쪽으로 휘는 방향은 좌우 보정값으로 저장됩니다.
+5. 공이 계속 짧거나 길면 **슛 민감도**를 조절합니다. 설정은 브라우저(localStorage)에 저장됩니다. `기본값` 버튼으로 되돌릴 수 있습니다.
+
+## 5. 구조
 
 ```
-# Motion-Basketball
+src/
+  lib/vec.ts                 벡터·각도·회귀 기울기
+  tracking/
+    landmarks.ts             관절 인덱스, 좌우 반전 좌표 변환, 팔꿈치 각도·팔 높이, 신뢰도/화면 밖 판정
+    pinch.ts                 엄지-검지 거리 정규화, 손-팔 연결, 히스테리시스·다중 프레임 핀치 판정
+    shotMapping.ts           최근 프레임 기록, 손목 속도·팔꿈치 신전 속도 → 파워/아치/좌우
+    shotController.ts        잡기→발사 상태머신 (해제 1회당 발사 1회)
+    frameBuilder.ts          MediaPipe 결과 → TrackingFrame (웹캠·개발 입력 공통 형식)
+    visionTracker.ts         모델 로드 (로컬 우선 → CDN 폴백, GPU 실패 시 CPU)
+    webcamSession.ts         카메라 스트림, 감지 루프, 오류 분류, 정리
+    drawOverlay.ts           미리보기와 관절·손가락 표시
+  game/
+    physics.ts               중력, 림(토러스)·백보드·벽·바닥 충돌, 득점 판정, 슛 보정
+    challenge.ts             단계·점수·게임오버
+    GameEngine.ts            Three.js 장면, 1인칭 카메라, 궤적, 애니메이션 루프
+  input/devInput.ts          개발용 마우스·키보드
+  components/                시작·보정·플레이 화면, 미리보기, 카메라 상태
+```
+
+### 좌표와 시간 처리
+- MediaPipe에는 **반전하지 않은 원본 영상**을 넣고, 결과 좌표를 `x' = (1 − x)·종횡비`, `y' = 1 − y`로 바꿔 "플레이어 기준(오른쪽 +, 위 +)" 공간을 만듭니다. 미리보기만 거울처럼 그립니다.
+- 손목 위치는 **어깨 너비 단위**로 정규화해 카메라와의 거리에 영향을 덜 받습니다. 팔꿈치 각도와 팔 높이는 가능한 경우 MediaPipe의 **3D world 랜드마크**로 계산해, 팔이 카메라 쪽을 향할 때의 원근 왜곡을 줄였습니다.
+- 속도는 프레임 간 차분이 아니라 **타임스탬프 기반 최소제곱 기울기**(손가락이 실제로 떨어지기 시작한 시점 직전 160ms)로 계산해 프레임레이트 변화에 강합니다.
+- 공 물리는 1/240초 고정 서브스텝으로 진행해 화면 FPS와 무관하게 같은 결과를 냅니다.
+- 3D 월드: 미터 단위, y 위쪽, 플레이어는 원점 근처에서 −z 방향을 보고, 골대는 z = −(단계 거리).
+
+### 득점 판정
+- 공 중심이 림 평면을 **위에서 아래로** 통과하고, 통과 지점이 림 안쪽(반지름 22.86cm 이내)일 때만 득점.
+- 공 하나당 1회만 인정. 아래에서 위로 림을 통과한 공은 그 뒤에 떨어져도 무효.
+- 바닥에 처음 닿거나 득점 후 림 아래로 내려가면 결과 확정 → 0.9초 뒤 다음 공 준비.
+
+## 6. 테스트 결과
+
+2026-12-24 기준, 이 저장소에서 실행한 결과입니다.
+
+| 항목 | 결과 |
+| --- | --- |
+| `npm test` (Vitest) | **51개 통과** (3개 파일) |
+| `npm run lint` | 오류 0 |
+| `npm run build` | 성공 (번들 크기 경고 1건: JS 약 1MB, gzip 279KB — Three.js·MediaPipe 포함) |
+
+단위 테스트 범위:
+- **관절 각도**: 2D/3D 팔꿈치 각도, 좌우 반전, 왼팔/오른팔 선택, 3D world 랜드마크 우선, 신뢰도 낮음/화면 밖 판정
+- **손가락 접촉**: 손 크기 정규화(거리 무관), 히스테리시스(임계값 사이 흔들림 무시), 다중 프레임 확인, 손 미검출 시 상태 유지, 손목 근접도로 손-팔 연결
+- **슛 상태 전환**: 잡기→발사 정확히 1회, 잡지 않으면 발사 없음, 손 미검출 시 잡기 불가, 추적 끊김 시 취소, 움직임 없는 해제는 취소, 다음 공 준비
+- **슛 매핑**: 빠른 팔 → 빠른 공, 높은 팔 → 높은 아치, 좌우 휘두름 → 좌우, 팔꿈치 덜 펴짐 → 힘 감소, 기준 속도 보정
+- **득점·물리**: 모든 단계 거리에서 이상적인 슛 1회 득점, 짧음/긺/옆으로 빗나감, 낮은 아치는 앞림, 아래에서 올라간 공 무효, 림·백보드·벽·바닥 충돌, 프레임레이트 독립성, 보정 범위 안/밖 동작
+- **챌린지**: 단계 상승과 거리 증가, 게임 오버, 전체 클리어
+- **개발용 입력**: 마우스 드래그가 실제 ShotController를 거쳐 정확히 1회 발사
+
+브라우저 테스트 (Playwright + 로컬 Chrome, 헤드리스, 가짜 카메라 장치):
+- 시작 화면 → 개발용 모드: 마우스 드래그 4회로 발사·득점·실패 원인 피드백 확인, **3골 후 2단계(3.5m)로 진행되고 골대가 멀어짐** 확인
+- 키보드 Space 충전 슛, 일시정지(P), 재시작(R) 확인
+- 웹캠 모드(가짜 카메라): WASM·모델이 로컬 경로에서 로드되고 GPU 위임으로 동작, 사람이 없는 영상에서 "몸이 인식되지 않습니다" 안내 표시
+- 메뉴로 돌아가면 카메라 트랙이 `ended`로 정리되는 것 확인
+- 카메라 권한 거부, 모델 다운로드 실패(로컬·CDN 모두 차단) 시 한국어 안내와 "다시 시도" 버튼 확인
+- 콘솔 오류 없음
+
+## 7. 알려진 한계
+
+- **단일 웹캠 추정**: 실제 힘·깊이는 측정할 수 없습니다. 손목의 화면상 속도 + 팔꿈치 신전 속도로 "파워"를, 팔 높이로 "아치"를 추정하며, 개인차는 기준 슛 보정과 민감도로 맞춥니다. 실제 농구는 허용 오차가 매우 좁아(4.6m에서 속도 ±1.5%, 좌우 ±1.2°) 기본값은 `보통` 보정을 사용합니다.
+- 앞/뒤(카메라 쪽) 움직임은 2D 속도에 거의 잡히지 않아, 그 성분은 팔꿈치 신전 속도로만 반영됩니다.
+- 공 회전(백스핀)에 의한 효과, 그물 물리, 공-림 회전 마찰은 단순화했습니다.
+- 감지는 메인 스레드에서 실행됩니다. 느린 PC에서는 FPS가 떨어질 수 있습니다(보정 화면 제목 옆에 표시).
+- 움직이는 골대는 핵심 기능 안정화 이후 과제로 남겨 두었습니다(미구현).
+- 모델 파일은 `npm run setup` 시 인터넷에서 내려받으며, 오프라인 첫 실행에서는 카메라 모드를 쓸 수 없습니다(개발용 입력은 가능).
+
+## 8. 남은 수동 테스트 (실제 사람·웹캠 필요)
+
+자동 테스트로 확인할 수 없어 **통과했다고 가정하지 않은** 항목입니다.
+
+- [ ] 실제 웹캠 권한 요청 팝업 → 허용 후 미리보기 표시 (Chrome, Safari 각각)
+- [ ] 실제 사람에 대해 양쪽 어깨·팔꿈치·손목과 연결선이 올바르게 그려지는지
+- [ ] 팔을 쭉 펴면 팔꿈치 각도 160~180°, 팔을 머리 위로 들면 **팔 높이 70~90°** 로 표시되는지 (3D world 랜드마크 축 방향 확인)
+- [ ] 오른손/왼손 전환 시 해당 팔과 손이 강조되는지
+- [ ] 엄지·검지 붙이기/떼기가 기본 임계값(0.35/0.55)에서 자연스럽게 판정되는지, 손을 흔들어도 공을 놓치지 않는지
+- [ ] 손목을 오른쪽으로 휘두르면 공이 **오른쪽**으로 가는지 (좌우 부호)
+- [ ] 느린 동작은 짧게, 빠른 동작은 길게 날아가는지, 기준 슛 3회 기록 후 체감이 나아지는지
+- [ ] 팔이 화면 밖으로 나가거나 조명이 어두울 때 안내 문구가 뜨는지
+- [ ] MacBook Pro에서 플레이 중 FPS(보정 화면 표시)와 발열
+- [ ] 장시간 플레이 후 메모리 증가 여부, 다른 탭으로 갔다 와도 정상인지
