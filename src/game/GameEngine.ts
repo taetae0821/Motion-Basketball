@@ -8,6 +8,7 @@ import {
   BALL_RADIUS,
   BOARD_HALF,
   createBall,
+  idealSpeed,
   launchVelocity,
   makeHoop,
   pitchFromArc,
@@ -33,6 +34,17 @@ export interface ShotResult {
   /** final launch values after assist */
   pitchDeg: number
   speed: number
+  yawDeg: number
+  /** rough reason for a miss, relative to the ideal shot */
+  missHint: 'short' | 'long' | 'left' | 'right' | null
+}
+
+/** Classifies a miss by comparing the launch with the ideal shot for the same arc. */
+export function classifyMiss(speedRatio: number, yawDeg: number): ShotResult['missHint'] {
+  const speedErr = speedRatio - 1
+  // ~1° sideways is about as bad as ~1.5% speed error at mid range
+  if (Math.abs(yawDeg) * 0.015 > Math.abs(speedErr)) return yawDeg > 0 ? 'right' : 'left'
+  return speedErr < 0 ? 'short' : 'long'
 }
 
 export interface EngineEvents {
@@ -178,7 +190,7 @@ export class GameEngine {
   private side: 1 | -1 = 1
   private sim: BallSim | null = null
   private resolveTimer = 0
-  private lastShot: { pitchDeg: number; speed: number } = { pitchDeg: 0, speed: 0 }
+  private lastShot = { pitchDeg: 0, speed: 0, yawDeg: 0, speedRatio: 1 }
   private hand: ArmSample | null = null
   phase: BallPhase = 'ready'
   paused = false
@@ -441,7 +453,8 @@ export class GameEngine {
     const p = applyAssist({ speed: input.speed, pitchDeg, yawDeg: input.yawDeg }, from, aim, assist)
     const vel = launchVelocity(from, aim, p)
     this.sim = createBall(from, vel)
-    this.lastShot = { pitchDeg: p.pitchDeg, speed: p.speed }
+    const ideal = idealSpeed(from, aim, p.pitchDeg)
+    this.lastShot = { pitchDeg: p.pitchDeg, speed: p.speed, yawDeg: p.yawDeg, speedRatio: ideal ? p.speed / ideal : 1 }
     this.acc.t = 0
     this.phase = 'flying'
     this.trailCount = 0
@@ -521,7 +534,10 @@ export class GameEngine {
             swish: sim.scored && sim.rimHits === 0 && sim.boardHits === 0,
             rimHits: sim.rimHits,
             boardHits: sim.boardHits,
-            ...this.lastShot,
+            pitchDeg: this.lastShot.pitchDeg,
+            speed: this.lastShot.speed,
+            yawDeg: this.lastShot.yawDeg,
+            missHint: sim.scored ? null : classifyMiss(this.lastShot.speedRatio, this.lastShot.yawDeg),
           }
           this.sim = null
           this.phase = 'ready'

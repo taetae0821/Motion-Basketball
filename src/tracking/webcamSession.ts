@@ -56,6 +56,10 @@ export class WebcamSession {
   private statusListeners = new Set<StatusListener>()
   private startToken = 0
 
+  setHand(hand: ShootingHand) {
+    this.hand = hand
+  }
+
   subscribe(l: Listener): () => void {
     this.listeners.add(l)
     return () => this.listeners.delete(l)
