@@ -8,6 +8,10 @@ export interface OverlayOptions {
   showSkeleton: boolean
   /** current pinch state, to color the finger link */
   pinched: boolean
+  /** highlight the off (aiming) arm */
+  showAim?: boolean
+  /** -1 when the wrist-bend sign is inverted in the settings */
+  flexSign?: number
 }
 
 const HAND_LINKS: [number, number][] = [
@@ -54,11 +58,20 @@ export function drawOverlay(canvas: HTMLCanvasElement, u: VisionUpdate, opts: Ov
   const pose = result.pose
   if (pose) {
     const sel = armIndices(opts.hand)
+    const off = armIndices(opts.hand === 'right' ? 'left' : 'right')
     const active = new Set<number>([sel.shoulder, sel.elbow, sel.wrist])
+    const offActive = new Set<number>([off.elbow, off.wrist, off.shoulder])
     for (const [a, b] of ARM_CONNECTIONS) {
       const on = active.has(a) && active.has(b)
-      ctx.strokeStyle = on ? (analysis.arm.ok ? '#4ade80' : '#facc15') : 'rgba(255,255,255,0.45)'
-      ctx.lineWidth = on ? lw * 2 : lw
+      const aiming = opts.showAim && analysis.offArm.ok && offActive.has(a) && offActive.has(b)
+      ctx.strokeStyle = on
+        ? analysis.arm.ok
+          ? '#4ade80'
+          : '#facc15'
+        : aiming
+          ? '#c084fc'
+          : 'rgba(255,255,255,0.45)'
+      ctx.lineWidth = on || aiming ? lw * 2 : lw
       ctx.beginPath()
       ctx.moveTo(px(pose[a]), py(pose[a]))
       ctx.lineTo(px(pose[b]), py(pose[b]))
@@ -81,6 +94,13 @@ export function drawOverlay(canvas: HTMLCanvasElement, u: VisionUpdate, opts: Ov
       const label = `${Math.round(analysis.arm.sample.elbowAngle)}°`
       ctx.strokeText(label, px(e) + 10, py(e))
       ctx.fillText(label, px(e) + 10, py(e))
+      if (analysis.flex !== null) {
+        const w = pose[sel.wrist]
+        const f = Math.round(analysis.flex * (opts.flexSign ?? 1))
+        const wl = `손목 ${f > 0 ? '+' : ''}${f}°`
+        ctx.strokeText(wl, px(w) + 10, py(w) - 10)
+        ctx.fillText(wl, px(w) + 10, py(w) - 10)
+      }
     }
   }
 

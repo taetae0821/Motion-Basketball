@@ -3,9 +3,10 @@ import { GameEngine, type ShotInput, type ShotResult } from '../game/GameEngine'
 import { initialChallenge, pointsFor, recordShot, STAGES, successRate, type ChallengeState } from '../game/challenge'
 import { ASSIST_LEVELS } from '../game/physics'
 import { DevKeyboard, DevMouseInput } from '../input/devInput'
-import { DEV_CALIBRATION, useSessionStatus, type Settings } from '../settings'
+import { controllerOptions, DEV_CALIBRATION, offHandName, useSessionStatus, type Settings } from '../settings'
 import { ShotController, type TrackingFrame } from '../tracking/shotController'
 import type { WebcamSession } from '../tracking/webcamSession'
+import { AIM_ARC_LIMIT, AIM_YAW_LIMIT, type Aim } from '../tracking/wristSnap'
 import { CameraPreview } from './CameraPreview'
 import { CameraStatus } from './CameraStatus'
 
@@ -28,7 +29,13 @@ interface LastShot {
   yawDeg: number
   pitchDeg: number
   speed: number
+  aimed: boolean
 }
+
+/** Dev mouse: pinch semantics (button = pinch), no off-hand. */
+const DEV_OPTIONS = { trigger: 'pinch', offHandAim: false } as const
+
+const fmtDeg = (v: number, digits = 0) => `${v >= 0 ? '+' : ''}${v.toFixed(digits)}°`
 
 const MISS_TEXT: Record<NonNullable<ShotResult['missHint']>, string> = {
   short: '짧았어요 — 조금 더 빠르게 팔을 뻗으세요',
@@ -37,17 +44,27 @@ const MISS_TEXT: Record<NonNullable<ShotResult['missHint']>, string> = {
   right: '오른쪽으로 빗나갔어요',
 }
 
+const sameAim = (a: Aim | null, b: Aim | null) =>
+  a === b ||
+  (a !== null && b !== null && Math.abs(a.yawDeg - b.yawDeg) < 0.25 && Math.abs(a.arcDeg - b.arcDeg) < 0.25)
+
 export function PlayScreen({ session, settings, onChange, onExit }: Props) {
   const isDev = settings.inputMode === 'dev'
   const containerRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<GameEngine | null>(null)
-  const controller = useRef(new ShotController(isDev ? DEV_CALIBRATION : settings.calibration))
+  const controller = useRef(
+    new ShotController(isDev ? DEV_CALIBRATION : settings.calibration, isDev ? DEV_OPTIONS : controllerOptions(settings)),
+  )
   const [challenge, setChallenge] = useState<ChallengeState>(initialChallenge)
   const challengeRef = useRef(challenge)
   const [paused, setPaused] = useState(false)
   const pausedRef = useRef(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
-  const [tracking, setTracking] = useState<{ problem: string | null; holding: boolean }>({ problem: null, holding: false })
+  const [tracking, setTracking] = useState<{ problem: string | null; holding: boolean; aim: Aim | null }>({
+    problem: null,
+    holding: false,
+    aim: null,
+  })
   const [lastShot, setLastShot] = useState<LastShot | null>(null)
   const pendingShot = useRef<Omit<LastShot, 'pitchDeg' | 'speed'> | null>(null)
   const [kb, setKb] = useState({ charging: false, power: 0, arcDeg: 0, yawDeg: 0 })
@@ -72,7 +89,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
     session.setHand(settings.hand)
     const c = controller.current
     c.calibration = { ...(settings.inputMode === 'dev' ? DEV_CALIBRATION : settings.calibration) }
-    c.pinch.setOptions({ closeThreshold: settings.pinchClose, openThreshold: settings.pinchOpen })
+    c.setOptions(settings.inputMode === 'dev' ? DEV_OPTIONS : controllerOptions(settings))
     engineRef.current?.setHandSide(settings.hand === 'right' ? 1 : -1)
   }, [settings, session])
 
@@ -149,12 +166,14 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
         } else if (e.type === 'cancel') {
           engine.setPhase('ready')
           setTracking((t) => ({ ...t, holding: false }))
+          if (e.message) say(e.message, 'info')
+        } else if (e.type === 'hint') {
           say(e.message, 'info')
         } else if (e.type === 'release') {
           const s = e.shot
           const ok = fire(
             { speed: s.speed, arcDeg: s.arcDeg, yawDeg: s.yawDeg },
-            { power: s.power, arcDeg: s.arcDeg, yawDeg: s.yawDeg },
+            { power: s.power, arcDeg: s.arcDeg, yawDeg: s.yawDeg, aimed: s.aimed },
           )
           setTracking((t) => ({ ...t, holding: false }))
           if (!ok) controller.current.armNext()
@@ -175,7 +194,10 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
       const now = performance.now()
       if (now - lastUi > 150) {
         lastUi = now
-        setTracking((t) => (t.problem === u.analysis.problem ? t : { ...t, problem: u.analysis.problem }))
+        const aim = controller.current.aim
+        setTracking((t) =>
+          t.problem === u.analysis.problem && sameAim(t.aim, aim) ? t : { ...t, problem: u.analysis.problem, aim: aim && { ...aim } },
+        )
       }
     })
   }, [isDev, session, handleFrame])
@@ -196,7 +218,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
       (input) => {
         const c = controller.current
         if (c.state !== 'ready') return
-        if (fire(input, { power: null, arcDeg: input.arcDeg, yawDeg: input.yawDeg })) c.suspend()
+        if (fire(input, { power: null, arcDeg: input.arcDeg, yawDeg: input.yawDeg, aimed: false })) c.suspend()
       },
       () => setKb({ ...keyboard.state, power: keyboard.livePower() }),
     )
@@ -248,6 +270,8 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
   }, [togglePause, restart])
 
   const stage = STAGES[challenge.stage]
+  const snap = settings.trigger === 'snap'
+  const offHand = offHandName(settings)
   const isPinched = useCallback(() => controller.current.state === 'holding', [])
   const over = challenge.status !== 'playing'
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v })
@@ -298,13 +322,10 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
         <div className="hud shot-info">
           {lastShot.power !== null && <span>파워 {Math.round(lastShot.power * 100)}%</span>}
           <span>
-            아치 {lastShot.arcDeg >= 0 ? '+' : ''}
-            {lastShot.arcDeg.toFixed(0)}° (발사각 {lastShot.pitchDeg.toFixed(0)}°)
+            아치 {fmtDeg(lastShot.arcDeg)} (발사각 {lastShot.pitchDeg.toFixed(0)}°)
           </span>
-          <span>
-            좌우 {lastShot.yawDeg >= 0 ? '+' : ''}
-            {lastShot.yawDeg.toFixed(1)}°
-          </span>
+          <span>좌우 {fmtDeg(lastShot.yawDeg, 1)}</span>
+          {lastShot.aimed && <span>{offHand} 조준</span>}
           <span>{lastShot.speed.toFixed(1)} m/s</span>
         </div>
       )}
@@ -325,8 +346,35 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
             : tracking.problem
               ? `⚠️ ${tracking.problem}`
               : tracking.holding
-                ? '🏀 공을 잡았습니다 — 팔을 뻗으며 손가락을 떼세요'
-                : '✋ 엄지와 검지를 붙여 공을 잡으세요'}
+                ? snap
+                  ? '🏀 준비 — 팔을 위로 뻗으며 머리 위에서 손목을 앞으로 꺾으세요'
+                  : '🏀 공을 잡았습니다 — 팔을 뻗으며 손가락을 떼세요'
+                : snap
+                  ? '🙌 슛하는 손을 머리 위로 올려 공을 잡으세요'
+                  : '✋ 엄지와 검지를 붙여 공을 잡으세요'}
+        </div>
+      )}
+
+      {!isDev && settings.offHandAim && (
+        <div className={`hud aim-pad ${tracking.aim ? 'on' : ''}`} title={`${offHand}으로 조준`}>
+          <div className="aim-label">{offHand} 조준</div>
+          <div className="aim-box">
+            <div className="aim-cross" />
+            {tracking.aim && (
+              <div
+                className="aim-dot"
+                style={{
+                  left: `${50 + (tracking.aim.yawDeg / AIM_YAW_LIMIT) * 45}%`,
+                  top: `${50 - (tracking.aim.arcDeg / AIM_ARC_LIMIT) * 45}%`,
+                }}
+              />
+            )}
+          </div>
+          <div className="aim-value">
+            {tracking.aim
+              ? `좌우 ${fmtDeg(tracking.aim.yawDeg)} · 아치 ${fmtDeg(tracking.aim.arcDeg)}`
+              : `${offHand}을 들면 조준`}
+          </div>
         </div>
       )}
 
@@ -338,6 +386,8 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
             showVideo={settings.showPreview}
             showSkeleton={settings.showSkeleton}
             isPinched={isPinched}
+            showAim={settings.offHandAim}
+            flexSign={settings.flickInvert ? -1 : 1}
             className="preview-canvas"
           />
           <CameraStatus session={session} onDevMode={() => set('inputMode', 'dev')} />

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DEFAULT_SETTINGS, useSessionStatus, type Settings } from '../settings'
+import { controllerOptions, DEFAULT_SETTINGS, offHandName, useSessionStatus, type Settings } from '../settings'
+import type { ArmSample } from '../tracking/landmarks'
+import { isAboveHead, type Aim } from '../tracking/wristSnap'
 import { ShotController } from '../tracking/shotController'
 import { rawYaw, type ReleaseFeatures } from '../tracking/shotMapping'
 import type { WebcamSession } from '../tracking/webcamSession'
@@ -22,26 +24,33 @@ interface Live {
   elevation: number | null
   pinch: number | null
   pinched: boolean
+  flex: number | null
+  aboveHead: boolean
+  aim: Aim | null
+  offArmOk: boolean
   fps: number
 }
+
+const fmtDeg = (v: number) => `${v >= 0 ? '+' : ''}${Math.round(v)}°`
 
 const REF_SHOTS = 3
 
 export function CalibrationScreen({ session, settings, onChange, onDone, onPlay }: Props) {
   const { status, delegate } = useSessionStatus(session)
   const [live, setLive] = useState<Live | null>(null)
-  const [seen, setSeen] = useState({ arm: false, hand: false, close: false, open: false })
+  const [seen, setSeen] = useState({ arm: false, hand: false, close: false, open: false, aim: false })
   const [recording, setRecording] = useState(false)
   const [samples, setSamples] = useState<ReleaseFeatures[]>([])
   const [message, setMessage] = useState<string | null>(null)
-  const controller = useRef(new ShotController({ ...settings.calibration, minPower: 0 }))
+  const controller = useRef(new ShotController({ ...settings.calibration, minPower: 0 }, controllerOptions(settings)))
+  const offArmRef = useRef<ArmSample | null>(null)
   const settingsRef = useRef(settings)
   const recordingRef = useRef(false)
   const samplesRef = useRef<ReleaseFeatures[]>([])
 
   useEffect(() => {
     settingsRef.current = settings
-    controller.current.pinch.setOptions({ closeThreshold: settings.pinchClose, openThreshold: settings.pinchOpen })
+    controller.current.setOptions(controllerOptions(settings))
     session.setHand(settings.hand)
   }, [settings, session])
 
@@ -59,12 +68,17 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
     const unsub = session.subscribe((u) => {
       const a = u.analysis
       const c = controller.current
+      const snapMode = c.trigger === 'snap'
       const wasClosed = c.pinch.closed
       const events = c.update(a.frame)
-      const nowClosed = c.pinch.closed
-      if (!wasClosed && nowClosed) setSeen((s) => (s.close ? s : { ...s, close: true }))
-      if (wasClosed && !nowClosed) setSeen((s) => (s.open ? s : { ...s, open: true }))
+      const nowClosed = snapMode ? c.state === 'holding' : c.pinch.closed
+      offArmRef.current = a.frame.offArm ?? null
+      if (!snapMode && !wasClosed && nowClosed) setSeen((s) => (s.close ? s : { ...s, close: true }))
+      if (!snapMode && wasClosed && !nowClosed) setSeen((s) => (s.open ? s : { ...s, open: true }))
       for (const e of events) {
+        if (snapMode && e.type === 'grab') setSeen((s) => (s.close ? s : { ...s, close: true }))
+        if (snapMode && e.type === 'release') setSeen((s) => (s.open ? s : { ...s, open: true }))
+        if (e.type === 'hint') setMessage(e.message)
         if (e.type === 'release') {
           const f = e.shot.features
           if (recordingRef.current && f) {
@@ -88,7 +102,7 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
           }
           window.clearTimeout(timer)
           timer = window.setTimeout(() => c.armNext(), 500)
-        } else if (e.type === 'cancel') setMessage(e.message)
+        } else if (e.type === 'cancel' && e.message) setMessage(e.message)
       }
       const now = performance.now()
       if (now - lastUi < 100) return
@@ -96,6 +110,7 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
       const s = a.arm.sample
       if (a.arm.ok) setSeen((p) => (p.arm ? p : { ...p, arm: true }))
       if (a.pinch !== null) setSeen((p) => (p.hand ? p : { ...p, hand: true }))
+      if (c.aim) setSeen((p) => (p.aim ? p : { ...p, aim: true }))
       setLive({
         problem: a.problem,
         armOk: a.arm.ok,
@@ -104,6 +119,10 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
         elevation: s?.elevation ?? null,
         pinch: a.pinch,
         pinched: nowClosed,
+        flex: c.flex,
+        aboveHead: s ? isAboveHead(s) : false,
+        aim: c.aim && { ...c.aim },
+        offArmOk: a.offArm.ok,
         fps: u.fps,
       })
     })
@@ -113,7 +132,12 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
     }
   }, [session, onChange])
 
-  const isPinched = useCallback(() => controller.current.pinch.closed, [])
+  const isPinched = useCallback(
+    () => (controller.current.trigger === 'snap' ? controller.current.state === 'holding' : controller.current.pinch.closed),
+    [],
+  )
+  const snap = settings.trigger === 'snap'
+  const offHand = offHandName(settings)
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v })
   const pinchMax = 1.2
   const pct = (v: number) => `${Math.min(100, (v / pinchMax) * 100)}%`
@@ -131,7 +155,15 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
       </header>
       <div className="calib-grid">
         <div className="calib-video">
-          <CameraPreview session={session} hand={settings.hand} showSkeleton isPinched={isPinched} className="video-canvas" />
+          <CameraPreview
+            session={session}
+            hand={settings.hand}
+            showSkeleton
+            isPinched={isPinched}
+            showAim={settings.offHandAim}
+            flexSign={settings.flickInvert ? -1 : 1}
+            className="video-canvas"
+          />
           <CameraStatus session={session} />
           {status === 'running' && live?.problem && <div className="video-warning">{live.problem}</div>}
         </div>
@@ -141,9 +173,21 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             <ul className="checklist">
               <li className={seen.arm ? 'ok' : ''}>① 어깨·팔꿈치·손목 인식 ({settings.hand === 'right' ? '오른팔' : '왼팔'})</li>
               <li className={seen.hand ? 'ok' : ''}>② 슛하는 손 인식</li>
-              <li className={seen.close ? 'ok' : ''}>③ 엄지·검지 붙이기 (공 잡기)</li>
-              <li className={seen.open ? 'ok' : ''}>④ 엄지·검지 떼기 (공 놓기)</li>
-              <li className={samples.length >= REF_SHOTS ? 'ok' : ''}>⑤ 기준 슛 기록 (선택)</li>
+              {snap ? (
+                <>
+                  <li className={seen.close ? 'ok' : ''}>③ 슛하는 손을 머리 위로 올리기 (공 잡기)</li>
+                  <li className={seen.open ? 'ok' : ''}>④ 머리 위에서 손목을 앞으로 꺾기 (슛)</li>
+                </>
+              ) : (
+                <>
+                  <li className={seen.close ? 'ok' : ''}>③ 엄지·검지 붙이기 (공 잡기)</li>
+                  <li className={seen.open ? 'ok' : ''}>④ 엄지·검지 떼기 (공 놓기)</li>
+                </>
+              )}
+              {settings.offHandAim && <li className={seen.aim ? 'ok' : ''}>⑤ {offHand} 들어서 조준</li>}
+              <li className={samples.length >= REF_SHOTS ? 'ok' : ''}>
+                {settings.offHandAim ? '⑥' : '⑤'} 기준 슛 기록 (선택)
+              </li>
             </ul>
             <div className="meters">
               <div>
@@ -152,21 +196,86 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
               <div>
                 팔 높이 <b>{live?.elevation != null ? `${Math.round(live.elevation)}°` : '—'}</b>
               </div>
-              <div>
-                손가락 상태{' '}
-                <b className={live?.pinched ? 'tag hot' : 'tag'}>{live?.pinched ? '붙임 (잡기)' : '뗌'}</b>
-              </div>
+              {snap ? (
+                <>
+                  <div>
+                    손목 각도 <b>{live?.flex != null ? fmtDeg(live.flex) : '—'}</b>
+                  </div>
+                  <div>
+                    손 위치 <b className={live?.aboveHead ? 'tag hot' : 'tag'}>{live?.aboveHead ? '머리 위' : '머리 아래'}</b>
+                  </div>
+                  <div>
+                    공 <b className={live?.pinched ? 'tag hot' : 'tag'}>{live?.pinched ? '잡음' : '없음'}</b>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  손가락 상태{' '}
+                  <b className={live?.pinched ? 'tag hot' : 'tag'}>{live?.pinched ? '붙임 (잡기)' : '뗌'}</b>
+                </div>
+              )}
             </div>
-            <div className="pinch-bar" title="엄지-검지 거리 / 손 크기">
-              <div className="fill" style={{ width: live?.pinch != null ? pct(live.pinch) : '0%' }} />
-              <div className="mark close" style={{ left: pct(settings.pinchClose) }} />
-              <div className="mark open" style={{ left: pct(settings.pinchOpen) }} />
-            </div>
-            <p className="muted small">
-              막대: 엄지-검지 거리(손 크기 기준). 주황 선 왼쪽이면 잡기, 파란 선 오른쪽이면 놓기. 그 사이에서는 상태가
-              유지되어 손가락이 조금 흔들려도 공을 놓치지 않습니다.
-            </p>
+            {snap ? (
+              <>
+                <div className="flex-bar" title="손목 각도 (−: 뒤로 젖힘, +: 앞으로 꺾음)">
+                  <div className="mark zero" />
+                  {live?.flex != null && (
+                    <div className="needle" style={{ left: `${50 + Math.max(-90, Math.min(90, live.flex)) / 1.8}%` }} />
+                  )}
+                </div>
+                <p className="muted small">
+                  손목 각도: 손을 뒤로 젖히면 −, 앞(카메라 쪽)으로 꺾으면 +가 되어야 합니다. 반대로 나오면 아래 「손목 방향
+                  반전」을 켜 주세요. 머리 위에서 손목을 짧고 빠르게 −에서 +로 꺾으면 슛입니다.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="pinch-bar" title="엄지-검지 거리 / 손 크기">
+                  <div className="fill" style={{ width: live?.pinch != null ? pct(live.pinch) : '0%' }} />
+                  <div className="mark close" style={{ left: pct(settings.pinchClose) }} />
+                  <div className="mark open" style={{ left: pct(settings.pinchOpen) }} />
+                </div>
+                <p className="muted small">
+                  막대: 엄지-검지 거리(손 크기 기준). 주황 선 왼쪽이면 잡기, 파란 선 오른쪽이면 놓기. 그 사이에서는 상태가
+                  유지되어 손가락이 조금 흔들려도 공을 놓치지 않습니다.
+                </p>
+              </>
+            )}
           </section>
+
+          {settings.offHandAim && (
+            <section className="card">
+              <h2>{offHand} 조준</h2>
+              <p className="muted small">
+                {offHand}을 들어 팔꿈치보다 손목을 높이면 조준이 켜집니다. 좌우로 움직이면 슛 방향, 위아래로 움직이면 아치가
+                바뀝니다. 편한 위치에 손을 두고 아래 버튼을 누르면 그 위치가 정면·기본 아치가 됩니다.
+              </p>
+              <div className="meters">
+                <div>
+                  좌우 <b>{live?.aim ? fmtDeg(live.aim.yawDeg) : '—'}</b>
+                </div>
+                <div>
+                  아치 <b>{live?.aim ? fmtDeg(live.aim.arcDeg) : '—'}</b>
+                </div>
+                <div>
+                  상태 <b className={live?.aim ? 'tag hot' : 'tag'}>{live?.aim ? '조준 중' : live?.offArmOk ? '손을 드세요' : '인식 안 됨'}</b>
+                </div>
+              </div>
+              <div className="row gap">
+                <button
+                  disabled={!live?.aim}
+                  onClick={() => {
+                    const arm = offArmRef.current
+                    if (!arm) return
+                    onChange({ ...settingsRef.current, aimNeutral: { x: arm.wrist.x, y: arm.wrist.y } })
+                    setMessage(`${offHand} 기준 위치를 저장했습니다.`)
+                  }}
+                >
+                  지금 위치를 정면으로
+                </button>
+              </div>
+            </section>
+          )}
 
           <section className="card">
             <h2>기준 슛 기록</h2>
@@ -193,7 +302,14 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
                 onClick={() => {
                   recordingRef.current = false
                   setRecording(false)
-                  onChange({ ...DEFAULT_SETTINGS, hand: settings.hand, inputMode: settings.inputMode, assist: settings.assist })
+                  onChange({
+                    ...DEFAULT_SETTINGS,
+                    hand: settings.hand,
+                    inputMode: settings.inputMode,
+                    assist: settings.assist,
+                    trigger: settings.trigger,
+                    offHandAim: settings.offHandAim,
+                  })
                   setMessage('기본값으로 되돌렸습니다.')
                 }}
               >
@@ -221,34 +337,78 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
                 }
               />
             </label>
-            <label className="slider">
-              <span>잡기 기준 {settings.pinchClose.toFixed(2)}</span>
-              <input
-                type="range"
-                min={0.15}
-                max={0.6}
-                step={0.01}
-                value={settings.pinchClose}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  onChange({ ...settings, pinchClose: v, pinchOpen: Math.max(settings.pinchOpen, v + 0.1) })
-                }}
-              />
+            <div className="field">
+              <span>슛 판정</span>
+              <div className="seg">
+                <button className={snap ? 'on' : ''} onClick={() => set('trigger', 'snap')}>
+                  손목 스냅
+                </button>
+                <button className={!snap ? 'on' : ''} onClick={() => set('trigger', 'pinch')}>
+                  손가락 떼기
+                </button>
+              </div>
+            </div>
+            {snap && (
+              <>
+                <label className="slider">
+                  <span>
+                    손목 스냅 기준 {settings.flickDelta}° <small className="muted">(작을수록 살짝 꺾어도 슛)</small>
+                  </span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={70}
+                    step={1}
+                    value={settings.flickDelta}
+                    onChange={(e) => set('flickDelta', Number(e.target.value))}
+                  />
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={settings.flickInvert}
+                    onChange={(e) => set('flickInvert', e.target.checked)}
+                  />
+                  손목 방향 반전
+                </label>
+              </>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={settings.offHandAim} onChange={(e) => set('offHandAim', e.target.checked)} />
+              {offHand}으로 조준(좌우·아치) 조절
             </label>
-            <label className="slider">
-              <span>놓기 기준 {settings.pinchOpen.toFixed(2)}</span>
-              <input
-                type="range"
-                min={0.25}
-                max={1.1}
-                step={0.01}
-                value={settings.pinchOpen}
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  onChange({ ...settings, pinchOpen: v, pinchClose: Math.min(settings.pinchClose, v - 0.1) })
-                }}
-              />
-            </label>
+            {!snap && (
+              <>
+                <label className="slider">
+                  <span>잡기 기준 {settings.pinchClose.toFixed(2)}</span>
+                  <input
+                    type="range"
+                    min={0.15}
+                    max={0.6}
+                    step={0.01}
+                    value={settings.pinchClose}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      onChange({ ...settings, pinchClose: v, pinchOpen: Math.max(settings.pinchOpen, v + 0.1) })
+                    }}
+                  />
+                </label>
+                <label className="slider">
+                  <span>놓기 기준 {settings.pinchOpen.toFixed(2)}</span>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={1.1}
+                    step={0.01}
+                    value={settings.pinchOpen}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      onChange({ ...settings, pinchOpen: v, pinchClose: Math.min(settings.pinchClose, v - 0.1) })
+                    }}
+                  />
+                </label>
+              </>
+            )}
             <div className="field">
               <span>슛하는 손</span>
               <div className="seg">

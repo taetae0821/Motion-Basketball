@@ -12,6 +12,7 @@ export type ShootingHand = 'right' | 'left'
 
 /** MediaPipe Pose indices. "left/right" are the subject's own sides (unmirrored input). */
 export const POSE = {
+  NOSE: 0,
   LEFT_SHOULDER: 11,
   RIGHT_SHOULDER: 12,
   LEFT_ELBOW: 13,
@@ -57,6 +58,8 @@ export interface ArmSample {
   elbowAngle: number
   /** shoulder→wrist elevation above horizontal, degrees (90 = straight up) */
   elevation: number
+  /** nose height relative to the shooting shoulder, shoulder widths (undefined = face not visible) */
+  headY?: number
 }
 
 export interface ArmEvaluation {
@@ -126,6 +129,10 @@ export function evaluateArm(
     elevation = (Math.atan2(pw.y - ps.y, Math.abs(pw.x - ps.x)) * 180) / Math.PI
   }
 
+  const nose = landmarks[POSE.NOSE]
+  const headY =
+    nose && (nose.visibility ?? 1) >= minVisibility ? (toPlayerSpace(nose, aspect).y - ps.y) / shoulderWidth : undefined
+
   return {
     ok: true,
     issues: [],
@@ -137,6 +144,7 @@ export function evaluateArm(
       elbow: { x: (pe.x - ps.x) / shoulderWidth, y: (pe.y - ps.y) / shoulderWidth },
       elbowAngle,
       elevation,
+      headY,
     },
   }
 }

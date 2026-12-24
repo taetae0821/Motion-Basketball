@@ -10,16 +10,27 @@ interface Props {
   showSkeleton: boolean
   /** returns whether the ball is currently held (colors the finger link) */
   isPinched: () => boolean
+  showAim?: boolean
+  flexSign?: number
   className?: string
 }
 
 /** Mirrored webcam preview with landmark overlay, redrawn on every processed frame. */
-export function CameraPreview({ session, hand, showVideo = true, showSkeleton, isPinched, className }: Props) {
+export function CameraPreview({
+  session,
+  hand,
+  showVideo = true,
+  showSkeleton,
+  isPinched,
+  showAim = false,
+  flexSign = 1,
+  className,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const opts = useRef({ hand, showVideo, showSkeleton, isPinched })
+  const opts = useRef({ hand, showVideo, showSkeleton, isPinched, showAim, flexSign })
   useEffect(() => {
-    opts.current = { hand, showVideo, showSkeleton, isPinched }
-  }, [hand, showVideo, showSkeleton, isPinched])
+    opts.current = { hand, showVideo, showSkeleton, isPinched, showAim, flexSign }
+  }, [hand, showVideo, showSkeleton, isPinched, showAim, flexSign])
 
   useEffect(
     () =>
@@ -27,7 +38,14 @@ export function CameraPreview({ session, hand, showVideo = true, showSkeleton, i
         const c = canvasRef.current
         if (!c) return
         const o = opts.current
-        drawOverlay(c, u, { hand: o.hand, showVideo: o.showVideo, showSkeleton: o.showSkeleton, pinched: o.isPinched() })
+        drawOverlay(c, u, {
+          hand: o.hand,
+          showVideo: o.showVideo,
+          showSkeleton: o.showSkeleton,
+          pinched: o.isPinched(),
+          showAim: o.showAim,
+          flexSign: o.flexSign,
+        })
       }),
     [session],
   )

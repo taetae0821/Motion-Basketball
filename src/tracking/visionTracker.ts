@@ -109,6 +109,7 @@ export function detect(models: LoadedModels, video: HTMLVideoElement, t: number)
     pose: p.landmarks[0],
     poseWorld: p.worldLandmarks[0],
     hands: h.landmarks,
+    handsWorld: h.worldLandmarks,
   }
   p.close()
   return result

@@ -227,6 +227,32 @@
   background: #60a5fa;
   box-shadow: 0 0 0 1px #000;
 }
+.flex-bar {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(90deg, #1e3a8a 0%, #1f2937 50%, #7c2d12 100%);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.flex-bar .mark.zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #e5e7eb;
+}
+.flex-bar .needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  margin-left: -3px;
+  background: #f97316;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px #000;
+  transition: left 0.06s;
+}
 .message {
   background: #1e293b;
   padding: 8px 12px;
@@ -479,4 +505,55 @@
 .overlay h2 {
   font-size: 1.6rem;
   margin: 0;
+}
+
+.hud.aim-pad {
+  left: 12px;
+  bottom: 12px;
+  width: 150px;
+  padding: 8px;
+  background: rgba(10, 14, 22, 0.65);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 0.78rem;
+  text-align: center;
+  opacity: 0.7;
+}
+.hud.aim-pad.on {
+  opacity: 1;
+  border-color: #c084fc;
+}
+.aim-label {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.aim-box {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.aim-cross {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)) center / 1px 100% no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)) center / 100% 1px no-repeat;
+}
+.aim-dot {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: #c084fc;
+  box-shadow: 0 0 8px #c084fc;
+  transition:
+    left 0.08s,
+    top 0.08s;
+}
+.aim-value {
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }

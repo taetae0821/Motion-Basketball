@@ -1,5 +1,6 @@
 import { clamp, lerp, regressionSlope, type Vec2 } from '../lib/vec'
 import type { ArmSample } from './landmarks'
+import type { Aim } from './wristSnap'
 
 /** Ring buffer of recent arm samples with timestamps (ms). */
 export class MotionHistory {
@@ -103,6 +104,8 @@ export const SPEED_MIN = 3.5
 export const SPEED_MAX = 12
 /** arm elevation (deg) that produces the default arc */
 export const NEUTRAL_ELEVATION = 55
+/** wrist-snap shots are always released above the head, so their neutral elevation is higher */
+export const NEUTRAL_ELEVATION_SNAP = 75
 export const ARC_LIMIT = 15
 export const YAW_LIMIT = 15
 
@@ -120,6 +123,16 @@ export interface ShotParams {
   yawDeg: number
   hints: string[]
   features: ReleaseFeatures | null
+  /** true when arc / sideways angle came from the off-hand aim */
+  aimed: boolean
+}
+
+export type ShotTrigger = 'snap' | 'pinch'
+
+export interface MapOptions {
+  trigger?: ShotTrigger
+  /** off-hand aim at release; replaces the arm-derived arc and sideways angle */
+  aim?: Aim | null
 }
 
 /** Raw yaw (before bias) from sideways wrist motion. */
@@ -134,17 +147,24 @@ export function rawYaw(f: ReleaseFeatures): number {
  * - arc (launch angle offset) ← arm elevation at release
  * - left/right ← sideways wrist velocity
  */
-export function mapFeaturesToShot(f: ReleaseFeatures, cal: ShotCalibration = DEFAULT_CALIBRATION): ShotParams {
+export function mapFeaturesToShot(
+  f: ReleaseFeatures,
+  cal: ShotCalibration = DEFAULT_CALIBRATION,
+  opts: MapOptions = {},
+): ShotParams {
   const hints: string[] = []
   let power = clamp((0.5 * f.motionSpeed * cal.sensitivity) / Math.max(cal.referenceSpeed, 0.1), 0, 1.25)
   if (f.elbowAngle < 130) {
     power *= lerp(0.6, 1, clamp((f.elbowAngle - 90) / 40, 0, 1))
     hints.push('팔을 끝까지 펴면서 던지세요')
   }
-  const arcDeg = clamp((f.elevation - NEUTRAL_ELEVATION) * 0.5, -ARC_LIMIT, ARC_LIMIT)
-  if (f.elevation < 30) hints.push('팔을 더 위로 뻗어 보세요')
-  const yawDeg = clamp(rawYaw(f) - cal.yawBias, -YAW_LIMIT, YAW_LIMIT)
+  const neutral = opts.trigger === 'snap' ? NEUTRAL_ELEVATION_SNAP : NEUTRAL_ELEVATION
+  const aim = opts.aim ?? null
+  const arcDeg = aim ? aim.arcDeg : clamp((f.elevation - neutral) * 0.5, -ARC_LIMIT, ARC_LIMIT)
+  if (!aim && f.elevation < 30) hints.push('팔을 더 위로 뻗어 보세요')
+  const yawDeg = aim ? aim.yawDeg : clamp(rawYaw(f) - cal.yawBias, -YAW_LIMIT, YAW_LIMIT)
   return {
+    aimed: aim !== null,
     power,
     speed: SPEED_MIN + Math.min(power, 1.25) * (SPEED_MAX - SPEED_MIN),
     arcDeg,

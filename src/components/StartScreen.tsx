@@ -1,6 +1,6 @@
 import type { AssistName } from '../game/physics'
 import { STAGES } from '../game/challenge'
-import type { Settings } from '../settings'
+import { offHandName, type Settings } from '../settings'
 
 interface Props {
   settings: Settings
@@ -19,6 +19,8 @@ const ASSIST_LABEL: Record<AssistName, string> = {
 export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props) {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v })
   const isDev = settings.inputMode === 'dev'
+  const snap = settings.trigger === 'snap'
+  const offHand = offHandName(settings)
   return (
     <div className="screen start">
       <header className="hero">
@@ -72,6 +74,21 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
             </div>
           </div>
           <div className="field">
+            <span>슛 판정</span>
+            <div className="seg">
+              <button className={snap ? 'on' : ''} onClick={() => set('trigger', 'snap')}>
+                손목 스냅
+              </button>
+              <button className={!snap ? 'on' : ''} onClick={() => set('trigger', 'pinch')}>
+                손가락 떼기
+              </button>
+            </div>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={settings.offHandAim} onChange={(e) => set('offHandAim', e.target.checked)} />
+            {offHand}으로 조준(좌우·아치) 조절
+          </label>
+          <div className="field">
             <span>슛 보정</span>
             <div className="seg">
               {(Object.keys(ASSIST_LABEL) as AssistName[]).map((k) => (
@@ -104,20 +121,48 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
           <div className="howto">
             <div>
               <h3>웹캠 모션</h3>
-              <ol>
-                <li>노트북에서 1.5~2m 떨어져 상체와 슛하는 팔 전체가 화면에 보이게 섭니다.</li>
-                <li>
-                  <b>엄지와 검지를 붙이면</b> 공을 잡습니다. (미리보기의 손가락 선이 주황색으로 바뀜)
-                </li>
-                <li>
-                  공을 잡은 채 팔꿈치를 굽혀 공을 머리 옆으로 가져온 뒤, <b>팔을 위·앞으로 쭉 펴면서</b>
-                </li>
-                <li>
-                  <b>엄지와 검지를 떼면</b> 슛! 손목이 빠를수록 멀리, 팔을 높이 뻗을수록 높은 아치로, 옆으로 휘두르면
-                  옆으로 날아갑니다.
-                </li>
-                <li>팔을 끝까지 펴지 않고 던지면 힘이 줄어듭니다.</li>
-              </ol>
+              {snap ? (
+                <ol>
+                  <li>노트북에서 1.5~2m 떨어져 상체와 양팔 전체가 화면에 보이게 섭니다.</li>
+                  <li>
+                    <b>슛하는 손을 머리 위로 올리면</b> 공을 잡습니다. 손바닥이 카메라에 보이게 하고, 손목을 뒤로 살짝
+                    젖혀 둡니다.
+                  </li>
+                  <li>
+                    <b>팔을 위로 쭉 뻗으면서 머리 위에서 손목을 앞으로 탁 꺾으면</b> 슛! 팔을 빠르게 뻗을수록 멀리
+                    날아갑니다. 머리 아래에서 꺾으면 슛이 되지 않습니다.
+                  </li>
+                  {settings.offHandAim ? (
+                    <li>
+                      <b>{offHand}을 들어</b> 좌우로 움직이면 슛 방향, 위아래로 움직이면 아치가 바뀝니다. 화면 왼쪽 아래
+                      조준판에서 확인하세요. {offHand}을 내리면 팔 동작으로 방향·아치가 정해집니다.
+                    </li>
+                  ) : (
+                    <li>팔을 높이 뻗을수록 높은 아치, 옆으로 휘두르면 옆으로 날아갑니다.</li>
+                  )}
+                  <li>팔을 끝까지 펴지 않고 던지면 힘이 줄어듭니다.</li>
+                </ol>
+              ) : (
+                <ol>
+                  <li>노트북에서 1.5~2m 떨어져 상체와 슛하는 팔 전체가 화면에 보이게 섭니다.</li>
+                  <li>
+                    <b>엄지와 검지를 붙이면</b> 공을 잡습니다. (미리보기의 손가락 선이 주황색으로 바뀜)
+                  </li>
+                  <li>
+                    공을 잡은 채 팔꿈치를 굽혀 공을 머리 옆으로 가져온 뒤, <b>팔을 위·앞으로 쭉 펴면서</b>
+                  </li>
+                  <li>
+                    <b>엄지와 검지를 떼면</b> 슛! 손목이 빠를수록 멀리, 팔을 높이 뻗을수록 높은 아치로, 옆으로 휘두르면
+                    옆으로 날아갑니다.
+                  </li>
+                  <li>팔을 끝까지 펴지 않고 던지면 힘이 줄어듭니다.</li>
+                  {settings.offHandAim && (
+                    <li>
+                      <b>{offHand}을 들어</b> 좌우·위아래로 움직이면 슛 방향과 아치를 조절할 수 있습니다.
+                    </li>
+                  )}
+                </ol>
+              )}
             </div>
             <div>
               <h3>개발용 입력 (웹캠 없이)</h3>
