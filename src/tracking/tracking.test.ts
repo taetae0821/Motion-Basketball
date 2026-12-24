@@ -166,7 +166,7 @@ describe('release features and mapping', () => {
     expect(fast.speed).toBeGreaterThan(slow.speed)
     expect(slow.power).toBeCloseTo(0.5)
     const high = mapFeaturesToShot({ ...base, elevation: 80 })
-    expect(high.pitchDeg).toBeGreaterThan(slow.pitchDeg)
+    expect(high.arcDeg).toBeGreaterThan(slow.arcDeg)
     const right = mapFeaturesToShot({ ...base, wristVel: { x: 2, y: 4 } })
     const left = mapFeaturesToShot({ ...base, wristVel: { x: -2, y: 4 } })
     expect(right.yawDeg).toBeGreaterThan(0)

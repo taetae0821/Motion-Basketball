@@ -101,8 +101,9 @@ export const DEFAULT_CALIBRATION: ShotCalibration = {
 
 export const SPEED_MIN = 3.5
 export const SPEED_MAX = 12
-export const PITCH_MIN = 32
-export const PITCH_MAX = 68
+/** arm elevation (deg) that produces the default arc */
+export const NEUTRAL_ELEVATION = 55
+export const ARC_LIMIT = 15
 export const YAW_LIMIT = 15
 
 export interface ShotParams {
@@ -110,8 +111,11 @@ export interface ShotParams {
   power: number
   /** ball launch speed, m/s */
   speed: number
-  /** launch angle above horizontal, degrees */
-  pitchDeg: number
+  /**
+   * arc offset in degrees relative to the distance's reference arc (positive = higher arc).
+   * The game turns this into an absolute launch angle once it knows where the hoop is.
+   */
+  arcDeg: number
   /** sideways angle, degrees (positive = right) */
   yawDeg: number
   hints: string[]
@@ -127,7 +131,7 @@ export function rawYaw(f: ReleaseFeatures): number {
  * Maps the measured arm motion to launch parameters:
  * - power ← wrist speed + elbow extension speed (relative to calibrated reference)
  * - power penalty ← elbow not extended at release
- * - launch angle ← arm elevation at release
+ * - arc (launch angle offset) ← arm elevation at release
  * - left/right ← sideways wrist velocity
  */
 export function mapFeaturesToShot(f: ReleaseFeatures, cal: ShotCalibration = DEFAULT_CALIBRATION): ShotParams {
@@ -137,13 +141,13 @@ export function mapFeaturesToShot(f: ReleaseFeatures, cal: ShotCalibration = DEF
     power *= lerp(0.6, 1, clamp((f.elbowAngle - 90) / 40, 0, 1))
     hints.push('팔을 끝까지 펴면서 던지세요')
   }
-  const pitchDeg = clamp(20 + 0.5 * f.elevation, PITCH_MIN, PITCH_MAX)
-  if (f.elevation < 25) hints.push('팔을 더 위로 뻗어 보세요')
+  const arcDeg = clamp((f.elevation - NEUTRAL_ELEVATION) * 0.5, -ARC_LIMIT, ARC_LIMIT)
+  if (f.elevation < 30) hints.push('팔을 더 위로 뻗어 보세요')
   const yawDeg = clamp(rawYaw(f) - cal.yawBias, -YAW_LIMIT, YAW_LIMIT)
   return {
     power,
     speed: SPEED_MIN + Math.min(power, 1.25) * (SPEED_MAX - SPEED_MIN),
-    pitchDeg,
+    arcDeg,
     yawDeg,
     hints,
     features: f,
