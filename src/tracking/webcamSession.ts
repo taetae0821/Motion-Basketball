@@ -180,14 +180,12 @@ export class WebcamSession {
     if (this.status !== 'error') this.setStatus('idle')
   }
 
-  /** Releases everything: camera, loop and models. */
+  /** Releases camera, loop and models (subscribers unsubscribe themselves). */
   dispose() {
     this.stop()
     this.models?.pose.close()
     this.models?.hand.close()
     this.models = null
     this.modelsPromise = null
-    this.listeners.clear()
-    this.statusListeners.clear()
   }
 }

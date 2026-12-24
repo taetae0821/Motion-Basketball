@@ -28,13 +28,13 @@ function App() {
     if (screen === 'start' || (screen === 'play' && settings.inputMode === 'dev')) session.stop()
   }, [screen, settings.inputMode, session])
 
-  // release camera, models and loops when the page goes away
+  // stop the camera when the page goes away; release the models when the app unmounts
   useEffect(() => {
-    const onHide = () => session.dispose()
+    const onHide = () => session.stop()
     window.addEventListener('pagehide', onHide)
     return () => {
       window.removeEventListener('pagehide', onHide)
-      session.stop()
+      session.dispose()
     }
   }, [session])
 
