@@ -3,6 +3,7 @@ import { angleAt, regressionSlope } from '../lib/vec'
 import { evaluateArm, POSE, toPlayerSpace, type ArmSample, type LM } from './landmarks'
 import { pickHandForWrist, pinchRatio, PinchDetector, HAND } from './pinch'
 import { ShotController, LOST_TIMEOUT_MS, type TrackingFrame } from './shotController'
+import { analyzeFrame, HAND_MISSING_MESSAGE } from './frameBuilder'
 import { computeReleaseFeatures, mapFeaturesToShot, MotionHistory, DEFAULT_CALIBRATION } from './shotMapping'
 
 const lm = (x: number, y: number, z = 0, visibility = 0.99): LM => ({ x, y, z, visibility })
@@ -259,5 +260,30 @@ describe('ShotController state machine', () => {
     expect(c.state).toBe('ready')
     const second = shoot(c, first.t + 500)
     expect(second.ev.filter((e) => e.type === 'release')).toHaveLength(1)
+  })
+})
+
+describe('analyzeFrame (pose + hand → TrackingFrame)', () => {
+  it('links the hand nearest to the shooting wrist and reports the pinch', () => {
+    const pose = makePose()
+    const nearRight = makeHand([0.3, 0.4], 0.01) // at the right wrist, pinched
+    const leftHand = makeHand([0.7, 0.7], 0.2) // other hand, open
+    const a = analyzeFrame({ pose, poseWorld: undefined, hands: [leftHand, nearRight] }, 'right', 1, 5)
+    expect(a.handIndex).toBe(1)
+    expect(a.frame.pinch!).toBeLessThan(0.3)
+    expect(a.frame.arm).not.toBeNull()
+    expect(a.problem).toBeNull()
+    const b = analyzeFrame({ pose, poseWorld: undefined, hands: [leftHand, nearRight] }, 'left', 1, 5)
+    expect(b.handIndex).toBe(0)
+  })
+  it('reports a missing hand and gives no pinch to the controller', () => {
+    const a = analyzeFrame({ pose: makePose(), poseWorld: undefined, hands: [] }, 'right', 1, 0)
+    expect(a.frame.pinch).toBeNull()
+    expect(a.problem).toBe(HAND_MISSING_MESSAGE)
+  })
+  it('an untracked arm yields an empty frame with a Korean hint', () => {
+    const a = analyzeFrame({ pose: undefined, poseWorld: undefined, hands: [] }, 'right', 1, 0)
+    expect(a.frame.arm).toBeNull()
+    expect(a.problem).toMatch(/인식/)
   })
 })
