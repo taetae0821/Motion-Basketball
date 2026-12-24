@@ -13,6 +13,7 @@ import {
   makeHoop,
   pitchFromArc,
   RIM_RADIUS,
+  WALL_BEHIND_RIM,
   type AssistLevel,
   type BallSim,
   type Hoop,
@@ -54,7 +55,8 @@ export interface EngineEvents {
 }
 
 const EYE_HEIGHT = 1.65
-const RESOLVE_DELAY = 0.7
+/** seconds between the outcome being known and the next ball */
+const RESOLVE_DELAY = 0.9
 
 export function releasePoint(side: 1 | -1): Vec3 {
   return { x: side * 0.2, y: 1.95, z: -0.45 }
@@ -169,7 +171,7 @@ function makeCourtTexture(): THREE.CanvasTexture {
 export class GameEngine {
   readonly renderer: THREE.WebGLRenderer
   private scene = new THREE.Scene()
-  private camera = new THREE.PerspectiveCamera(62, 1, 0.05, 100)
+  private camera = new THREE.PerspectiveCamera(66, 1, 0.05, 100)
   private arena = new THREE.Group()
   private ballMesh: THREE.Mesh
   private shadowBlob: THREE.Mesh
@@ -295,10 +297,26 @@ export class GameEngine {
 
     // back wall
     const wallGeo = this.track(new THREE.PlaneGeometry(40, 12))
-    const wallMat = this.track(new THREE.MeshStandardMaterial({ color: '#2d3a55', roughness: 0.95 }))
+    const wallMat = this.track(new THREE.MeshStandardMaterial({ color: '#34436a', roughness: 0.95 }))
     const wall = new THREE.Mesh(wallGeo, wallMat)
-    wall.position.set(0, 6, -4)
+    wall.position.set(0, 6, -WALL_BEHIND_RIM)
     this.arena.add(wall)
+    const bandGeo = this.track(new THREE.PlaneGeometry(40, 0.8))
+    const bandMat = this.track(new THREE.MeshStandardMaterial({ color: '#9a3412', roughness: 0.8 }))
+    const band = new THREE.Mesh(bandGeo, bandMat)
+    band.position.set(0, 0.4, -WALL_BEHIND_RIM + 0.01)
+    this.arena.add(band)
+    // side walls
+    for (const sx of [-7.5, 7.5]) {
+      const side = new THREE.Mesh(wallGeo, wallMat)
+      side.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2
+      side.position.set(sx, 6, 10)
+      this.arena.add(side)
+      const sb = new THREE.Mesh(bandGeo, bandMat)
+      sb.rotation.y = side.rotation.y
+      sb.position.set(sx + (sx < 0 ? 0.01 : -0.01), 0.4, 10)
+      this.arena.add(sb)
+    }
 
     // backboard (local: rim center at origin, y up in world units)
     const boardGeo = this.track(new THREE.BoxGeometry(BOARD_HALF.x * 2, BOARD_HALF.y * 2, BOARD_HALF.z * 2))
@@ -339,7 +357,7 @@ export class GameEngine {
     const arm = new THREE.Mesh(armGeo, poleMat)
     arm.position.set(0, 3.3, h0.board.center.z - 0.65)
     this.arena.add(arm)
-    const padGeo = this.track(new THREE.BoxGeometry(1.6, 1.6, 0.5))
+    const padGeo = this.track(new THREE.BoxGeometry(0.4, 1.6, 0.4))
     const padMat = this.track(new THREE.MeshStandardMaterial({ color: '#1e3a8a' }))
     const pad = new THREE.Mesh(padGeo, padMat)
     pad.position.set(0, 0.8, h0.board.center.z - 1.3)
@@ -402,7 +420,7 @@ export class GameEngine {
     this.hoop = makeHoop(distance)
     this.arena.position.set(0, 0, -distance)
     this.camera.position.set(0, EYE_HEIGHT, 0.35)
-    this.camera.lookAt(0, 2.55, -distance)
+    this.camera.lookAt(0, 2.0, -distance)
     if (this.phase !== 'flying' && this.phase !== 'resolving') this.placeBallAtHand()
   }
 
@@ -504,6 +522,10 @@ export class GameEngine {
     if (sim && (this.phase === 'flying' || this.phase === 'resolving')) {
       if (!sim.done) {
         const events = advance(sim, this.hoop, dt, this.acc)
+        if (events.includes('resolved') && this.phase === 'flying') {
+          this.phase = 'resolving'
+          this.resolveTimer = RESOLVE_DELAY
+        }
         for (const e of events) {
           if (e === 'score') {
             this.netPulse = 1
@@ -522,10 +544,6 @@ export class GameEngine {
       const hgt = Math.max(sim.pos.y - BALL_RADIUS, 0)
       ;(this.shadowBlob.material as THREE.MeshBasicMaterial).opacity = clamp(0.35 - hgt * 0.08, 0.05, 0.35)
 
-      if (sim.done && this.phase === 'flying') {
-        this.phase = 'resolving'
-        this.resolveTimer = RESOLVE_DELAY
-      }
       if (this.phase === 'resolving') {
         this.resolveTimer -= dt
         if (this.resolveTimer <= 0) {

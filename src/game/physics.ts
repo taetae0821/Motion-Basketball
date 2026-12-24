@@ -18,9 +18,14 @@ export const MAX_SHOT_TIME = 5
 
 const RESTITUTION = { rim: 0.55, board: 0.6, floor: 0.62 }
 
+/** gym back wall, measured from the rim center */
+export const WALL_BEHIND_RIM = 4
+
 export interface Hoop {
   rimCenter: Vec3
   board: { center: Vec3; half: Vec3 }
+  /** z of the back wall plane */
+  wallZ: number
 }
 
 export function makeHoop(distance: number, offsetX = 0): Hoop {
@@ -31,6 +36,7 @@ export function makeHoop(distance: number, offsetX = 0): Hoop {
       center: { x: offsetX, y: BOARD_BOTTOM + BOARD_HALF.y, z: z - RIM_TO_BOARD - BOARD_HALF.z },
       half: { ...BOARD_HALF },
     },
+    wallZ: z - WALL_BEHIND_RIM,
   }
 }
 
@@ -44,10 +50,13 @@ export interface BallSim {
   floorHits: number
   rimHits: number
   boardHits: number
+  /** the outcome is decided (scored and dropped through, or touched the floor) */
+  resolved: boolean
+  /** simulation stopped (ball at rest / out of play / timeout) */
   done: boolean
 }
 
-export type StepEvent = 'score' | 'rim' | 'board' | 'floor' | 'done'
+export type StepEvent = 'score' | 'rim' | 'board' | 'floor' | 'resolved' | 'done'
 
 export function createBall(pos: Vec3, vel: Vec3): BallSim {
   return {
@@ -59,6 +68,7 @@ export function createBall(pos: Vec3, vel: Vec3): BallSim {
     floorHits: 0,
     rimHits: 0,
     boardHits: 0,
+    resolved: false,
     done: false,
   }
 }
@@ -132,6 +142,12 @@ function collideBoard(b: BallSim, hoop: Hoop): boolean {
   return bounce(b, nx, ny, nz, RESTITUTION.board, 0.9)
 }
 
+function collideWall(b: BallSim, hoop: Hoop): boolean {
+  if (b.pos.z - BALL_RADIUS >= hoop.wallZ) return false
+  b.pos.z = hoop.wallZ + BALL_RADIUS
+  return bounce(b, 0, 0, 1, 0.5, 0.9)
+}
+
 function collideFloor(b: BallSim): boolean {
   if (b.pos.y >= BALL_RADIUS) return false
   b.pos.y = BALL_RADIUS
@@ -157,6 +173,7 @@ export function substep(b: BallSim, hoop: Hoop, dt = SUBSTEP): StepEvent[] {
     b.boardHits++
     events.push('board')
   }
+  collideWall(b, hoop)
   if (collideFloor(b)) {
     b.floorHits++
     events.push('floor')
@@ -178,15 +195,19 @@ export function substep(b: BallSim, hoop: Hoop, dt = SUBSTEP): StepEvent[] {
     }
   }
 
+  // A ball can't go in after touching the floor, so the result is known on the first bounce.
+  if (!b.resolved && (b.floorHits >= 1 || (b.scored && b.pos.y < 1.8))) {
+    b.resolved = true
+    events.push('resolved')
+  }
+
   const speed = Math.hypot(b.vel.x, b.vel.y, b.vel.z)
   const outOfPlay = Math.abs(b.pos.x) > 20 || b.pos.z > 5 || b.pos.z < c.z - 10
-  if (
-    b.time > MAX_SHOT_TIME ||
-    outOfPlay ||
-    b.floorHits >= 3 ||
-    (b.floorHits >= 1 && speed < 0.5) ||
-    (b.scored && b.pos.y < 1.2)
-  ) {
+  if (b.time > MAX_SHOT_TIME || outOfPlay || b.floorHits >= 4 || (b.floorHits >= 1 && speed < 0.5)) {
+    if (!b.resolved) {
+      b.resolved = true
+      events.push('resolved')
+    }
     b.done = true
     events.push('done')
   }

@@ -10,7 +10,7 @@ const ARM_LENGTH = 2.4
 /**
  * Pure mapping from a pointer position (0..1 inside the element) to a synthetic arm sample.
  * A virtual shoulder sits at the bottom center; pointer distance from it sets the elbow angle
- * (law of cosines with equal segments) and pointer height sets the arm elevation.
+ * (law of cosines with equal segments) and pointer height on screen sets the arm elevation.
  */
 export function pointerToArm(nx: number, ny: number, aspect: number, t: number): ArmSample {
   const sw = 0.2 // shoulder width, as a fraction of element height
@@ -23,7 +23,8 @@ export function pointerToArm(nx: number, ny: number, aspect: number, t: number):
   }
   const reach = Math.min(d, ARM_LENGTH) / ARM_LENGTH
   const elbowAngle = (2 * Math.asin(clamp(reach, 0, 1)) * 180) / Math.PI
-  const elevation = 25 + 55 * clamp(y / ARM_LENGTH, 0, 1)
+  // release height on screen sets the arm elevation: mid-screen = neutral arc
+  const elevation = 25 + 60 * clamp((0.95 - ny) / 0.9, 0, 1)
   return { t, wrist: { x, y }, elbow: { x: x / 2, y: y / 2 }, elbowAngle, elevation }
 }
 

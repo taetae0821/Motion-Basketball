@@ -49,7 +49,7 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
 
         <section className="card">
           <h2>카메라 · 게임 설정</h2>
-          <label className="field">
+          <div className="field">
             <span>입력 방식</span>
             <div className="seg">
               <button className={!isDev ? 'on' : ''} onClick={() => set('inputMode', 'camera')}>
@@ -59,8 +59,8 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
                 개발용(마우스·키보드)
               </button>
             </div>
-          </label>
-          <label className="field">
+          </div>
+          <div className="field">
             <span>슛하는 손</span>
             <div className="seg">
               <button className={settings.hand === 'right' ? 'on' : ''} onClick={() => set('hand', 'right')}>
@@ -70,8 +70,8 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
                 왼손
               </button>
             </div>
-          </label>
-          <label className="field">
+          </div>
+          <div className="field">
             <span>슛 보정</span>
             <div className="seg">
               {(Object.keys(ASSIST_LABEL) as AssistName[]).map((k) => (
@@ -80,7 +80,7 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
                 </button>
               ))}
             </div>
-          </label>
+          </div>
           <p className="muted small">
             단일 웹캠으로는 실제 힘과 깊이를 정확히 잴 수 없어서, 이상적인 슛에 가까운 동작을 골대 쪽으로 끌어당겨
             줍니다. 너무 약하거나 강하거나 옆으로 벗어난 동작은 보정해도 빗나갑니다.

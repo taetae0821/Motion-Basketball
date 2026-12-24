@@ -109,12 +109,28 @@ describe('ball physics & scoring', () => {
     expect(b.pos.z).toBeGreaterThan(hoop.board.center.z)
   })
 
+  it('bounces off the back wall', () => {
+    const hoop = makeHoop(4)
+    const b = createBall({ x: 2, y: 5, z: hoop.wallZ + 1 }, { x: 0, y: 0, z: -10 })
+    while (b.time < 0.5) substep(b, hoop)
+    expect(b.pos.z).toBeGreaterThanOrEqual(hoop.wallZ + BALL_RADIUS - 1e-9)
+    expect(b.vel.z).toBeGreaterThan(0)
+  })
+
   it('bounces on the floor and eventually finishes', () => {
     const hoop = makeHoop(4)
     const b = createBall({ x: 3, y: 2, z: 0 }, { x: 0, y: 0, z: 0 })
     while (!b.done) substep(b, hoop)
     expect(b.floorHits).toBeGreaterThan(0)
     expect(b.pos.y).toBeGreaterThanOrEqual(BALL_RADIUS - 1e-9)
+  })
+
+  it('a miss is resolved on its first floor bounce; a make once it dropped through', () => {
+    const miss = shootAt(4.6, 56, 0.8)
+    expect(miss.events.indexOf('resolved')).toBe(miss.events.indexOf('floor') + 1)
+    const make = shootAt(4.6, 56)
+    expect(make.events.indexOf('resolved')).toBeGreaterThan(make.events.indexOf('score'))
+    expect(make.events.filter((e) => e === 'resolved')).toHaveLength(1)
   })
 
   it('is frame-rate independent', () => {
