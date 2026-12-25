@@ -1,5 +1,6 @@
 import type { AssistName } from '../game/physics'
 import { STAGES } from '../game/challenge'
+import { WIN_SCORE, type CpuLevel } from '../game/oneOnOne'
 import { offHandName, type Settings } from '../settings'
 
 interface Props {
@@ -8,6 +9,8 @@ interface Props {
   onStart: () => void
   onCalibrate: () => void
 }
+
+const CPU_LABEL: Record<CpuLevel, string> = { easy: '쉬움', normal: '보통', hard: '어려움' }
 
 const ASSIST_LABEL: Record<AssistName, string> = {
   easy: '쉬움',
@@ -21,6 +24,7 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
   const isDev = settings.inputMode === 'dev'
   const snap = settings.trigger === 'snap'
   const offHand = offHandName(settings)
+  const one = settings.mode === 'oneOnOne'
   return (
     <div className="screen start">
       <header className="hero">
@@ -33,10 +37,40 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
       <div className="start-grid">
         <section className="card">
           <h2>게임 시작</h2>
-          <p className="muted">
-            총 {STAGES.length}단계 · 단계마다 {STAGES[0].required}골을 넣으면 다음 단계로 넘어가고 골대가 멀어집니다 (
-            {STAGES[0].distance}m → {STAGES[STAGES.length - 1].distance}m).
-          </p>
+          <div className="field">
+            <span>게임 모드</span>
+            <div className="seg">
+              <button className={!one ? 'on' : ''} onClick={() => set('mode', 'challenge')}>
+                챌린지
+              </button>
+              <button className={one ? 'on' : ''} onClick={() => set('mode', 'oneOnOne')}>
+                1대1 (vs 컴퓨터)
+              </button>
+            </div>
+          </div>
+          {one ? (
+            <>
+              <div className="field">
+                <span>상대 실력</span>
+                <div className="seg">
+                  {(Object.keys(CPU_LABEL) as CpuLevel[]).map((k) => (
+                    <button key={k} className={settings.cpuLevel === k ? 'on' : ''} onClick={() => set('cpuLevel', k)}>
+                      {CPU_LABEL[k]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="muted">
+                컴퓨터와 공격·수비를 번갈아 하며 먼저 {WIN_SCORE}점을 내면 승리. 3점 라인(6.75m) 밖은 2점, 안은 1점.
+                공격은 드리블로 움직여 수비를 제치고 슛, 수비는 좌우로 막고 두 손으로 견제합니다.
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              총 {STAGES.length}단계 · 단계마다 {STAGES[0].required}골을 넣으면 다음 단계로 넘어가고 골대가 멀어집니다 (
+              {STAGES[0].distance}m → {STAGES[STAGES.length - 1].distance}m).
+            </p>
+          )}
           <div className="row gap">
             <button className="primary big" onClick={onStart}>
               {isDev ? '개발용 모드로 시작' : '게임 시작'}
@@ -118,6 +152,41 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
 
         <section className="card wide">
           <h2>조작 방법</h2>
+          {one && (
+            <div className="howto one-howto">
+              <div>
+                <h3>1대1 공격</h3>
+                <ol>
+                  <li>
+                    <b>드리블</b>: 슛하는 손을 허리 높이에서 위아래로 튕기듯 움직입니다. 한 번 튕길 때마다 골대 쪽으로 한 걸음
+                    나아갑니다.
+                  </li>
+                  <li>
+                    <b>좌우 이동</b>: 드리블하면서 카메라 앞에서 옆으로 걸으면 코트에서도 옆으로 움직입니다. 드리블을 멈추면
+                    움직일 수 없어요.
+                  </li>
+                  <li>수비(빨간 선수)가 정면에 있으면 앞으로 못 나갑니다. 빠르게 옆으로 빠져 제치세요.</li>
+                  <li>
+                    <b>슛</b>: 공을 들어 올려(드리블 끝) 평소처럼 슛. 수비가 가까이 붙어 있으면 슛이 흔들리고 블락당할 수
+                    있습니다. 공격 시간은 12초.
+                  </li>
+                </ol>
+              </div>
+              <div>
+                <h3>1대1 수비</h3>
+                <ol>
+                  <li>화면이 상대 쪽으로 돌아갑니다. 좌우로 걸어 상대 정면을 지키면 돌파를 막습니다.</li>
+                  <li>
+                    상대가 공을 머리 위로 들면(“슛한다!”) <b>두 손을 머리 위로</b> 드세요. 정면에서 두 손을 들수록 상대 슛
+                    성공률이 떨어지고 블락할 수 있습니다.
+                  </li>
+                  <li>
+                    <b>C</b>: 지금 선 위치를 코트 가운데로 맞추기. 카메라에 허리까지 보이게 서면 드리블 인식이 잘 됩니다.
+                  </li>
+                </ol>
+              </div>
+            </div>
+          )}
           <div className="howto">
             <div>
               <h3>웹캠 모션</h3>

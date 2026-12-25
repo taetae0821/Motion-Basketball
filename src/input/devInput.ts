@@ -171,3 +171,49 @@ export class DevKeyboard {
     window.removeEventListener('keyup', this.onKeyUp)
   }
 }
+
+/**
+ * Developer keys for 1-on-1 (no webcam): A/D move left/right (on screen), W dribbles once,
+ * hold H to raise both hands. Shots still use the mouse drag / Space.
+ */
+export class DevCourtKeys {
+  /** player's sideways position in front of the "camera", shoulder widths (like bodyX) */
+  bodyX = 0
+  private left = false
+  private right = false
+  private pendingDribbles = 0
+  hands = false
+
+  constructor() {
+    window.addEventListener('keydown', this.onDown)
+    window.addEventListener('keyup', this.onUp)
+  }
+
+  private onDown = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return
+    if (e.code === 'KeyA') this.left = true
+    else if (e.code === 'KeyD') this.right = true
+    else if (e.code === 'KeyW' && !e.repeat) this.pendingDribbles++
+    else if (e.code === 'KeyH') this.hands = true
+  }
+
+  private onUp = (e: KeyboardEvent) => {
+    if (e.code === 'KeyA') this.left = false
+    else if (e.code === 'KeyD') this.right = false
+    else if (e.code === 'KeyH') this.hands = false
+  }
+
+  /** Advance held keys; returns dribbles pressed since the last call. */
+  step(dt: number): number {
+    const dir = (this.right ? 1 : 0) - (this.left ? 1 : 0)
+    this.bodyX = clamp(this.bodyX + dir * 3 * dt, -4, 4)
+    const n = this.pendingDribbles
+    this.pendingDribbles = 0
+    return n
+  }
+
+  dispose() {
+    window.removeEventListener('keydown', this.onDown)
+    window.removeEventListener('keyup', this.onUp)
+  }
+}

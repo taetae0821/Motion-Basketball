@@ -202,7 +202,8 @@ export function substep(b: BallSim, hoop: Hoop, dt = SUBSTEP): StepEvent[] {
   }
 
   const speed = Math.hypot(b.vel.x, b.vel.y, b.vel.z)
-  const outOfPlay = Math.abs(b.pos.x) > 20 || b.pos.z > 5 || b.pos.z < c.z - 10
+  // bounds relative to the hoop (works for any coordinate origin)
+  const outOfPlay = Math.abs(b.pos.x - c.x) > 20 || b.pos.z > c.z + 20 || b.pos.z < c.z - 10
   if (b.time > MAX_SHOT_TIME || outOfPlay || b.floorHits >= 4 || (b.floorHits >= 1 && speed < 0.5)) {
     if (!b.resolved) {
       b.resolved = true

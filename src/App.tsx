@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 import { CalibrationScreen } from './components/CalibrationScreen'
+import { OneOnOneScreen } from './components/OneOnOneScreen'
 import { PlayScreen } from './components/PlayScreen'
 import { StartScreen } from './components/StartScreen'
 import { loadSettings, saveSettings, type Settings } from './settings'
@@ -46,6 +47,16 @@ function App() {
         onChange={updateSettings}
         onDone={() => setScreen('start')}
         onPlay={() => setScreen('play')}
+      />
+    )
+  if (screen === 'play' && settings.mode === 'oneOnOne')
+    return (
+      <OneOnOneScreen
+        key={`${settings.inputMode}-${settings.cpuLevel}`}
+        session={session}
+        settings={settings}
+        onChange={updateSettings}
+        onExit={() => setScreen('start')}
       />
     )
   if (screen === 'play')

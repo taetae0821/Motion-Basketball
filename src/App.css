@@ -565,3 +565,33 @@
 .learn-steps li.ok {
   color: #4ade80;
 }
+
+/* 1-on-1 */
+.hud.track-status.one-status {
+  bottom: 74px;
+}
+.hud.hands-meter {
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  font-size: 1.6rem;
+  font-weight: 700;
+  padding: 12px 22px;
+  border-radius: 14px;
+  background: rgba(127, 29, 29, 0.8);
+  border: 2px solid #ef4444;
+}
+.hud.hands-meter.on {
+  background: rgba(20, 83, 45, 0.85);
+  border-color: #22c55e;
+}
+.hud.recenter-hint {
+  right: 12px;
+  bottom: calc(12px + clamp(200px, 22vw, 340px) * 9 / 16 + 8px);
+  font-size: 0.75rem;
+  color: var(--muted, #9ca3af);
+}
+.score-box .hud-value {
+  font-size: 2rem;
+}
+.one-howto { margin-bottom: 14px; }

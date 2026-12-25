@@ -11,11 +11,15 @@ import {
 import { DEFAULT_AIM_NEUTRAL, DEFAULT_FLICK } from './tracking/wristSnap'
 import type { ControllerOptions } from './tracking/shotController'
 import type { Vec2 } from './lib/vec'
+import { CPU_LEVELS, type CpuLevel } from './game/oneOnOne'
 import type { WebcamSession } from './tracking/webcamSession'
 
 export type InputMode = 'camera' | 'dev'
+export type GameMode = 'challenge' | 'oneOnOne'
 
 export interface Settings {
+  mode: GameMode
+  cpuLevel: CpuLevel
   hand: ShootingHand
   inputMode: InputMode
   assist: AssistName
@@ -45,6 +49,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  mode: 'challenge',
+  cpuLevel: 'normal',
   hand: 'right',
   inputMode: 'camera',
   assist: 'normal',
@@ -96,6 +102,8 @@ export function loadSettings(): Settings {
     const c = (raw.calibration ?? {}) as Partial<ShotCalibration>
     const d = DEFAULT_SETTINGS
     return {
+      mode: raw.mode === 'oneOnOne' ? 'oneOnOne' : 'challenge',
+      cpuLevel: raw.cpuLevel && raw.cpuLevel in CPU_LEVELS ? raw.cpuLevel : d.cpuLevel,
       hand: raw.hand === 'left' ? 'left' : 'right',
       inputMode: raw.inputMode === 'dev' ? 'dev' : 'camera',
       assist: raw.assist && raw.assist in ASSIST_LEVELS ? raw.assist : d.assist,

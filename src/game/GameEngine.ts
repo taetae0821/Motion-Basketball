@@ -48,6 +48,20 @@ export function classifyMiss(speedRatio: number, yawDeg: number): ShotResult['mi
   return speedErr < 0 ? 'short' : 'long'
 }
 
+/** Computer player shown on the court (court coordinates: rim at the origin, z toward half court). */
+export interface OpponentView {
+  x: number
+  z: number
+  /** point the figure faces (court coordinates) */
+  faceX: number
+  faceZ: number
+  armsUp: boolean
+  /** 0..1, raises the ball overhead (shot wind-up) */
+  windup?: number
+  /** draw see-through (when it stands between the camera and the hoop) */
+  ghost?: boolean
+}
+
 export interface EngineEvents {
   onScore?: () => void
   onRim?: () => void
@@ -194,6 +208,16 @@ export class GameEngine {
   private resolveTimer = 0
   private lastShot = { pitchDeg: 0, speed: 0, yawDeg: 0, speedRatio: 1 }
   private hand: ArmSample | null = null
+  /** player position on the court: x sideways, z distance from the rim plane */
+  private court = { x: 0, z: 4 }
+  private lookMode: 'hoop' | Vec3 = 'hoop'
+  private lookCur = new THREE.Vector3(0, 2, -4)
+  private opponent: THREE.Group
+  private opponentParts: { armL: THREE.Group; armR: THREE.Group; mats: THREE.MeshStandardMaterial[] }
+  /** ball held / dribbled by the computer (court coordinates), overrides the player's ball */
+  private npcBall: Vec3 | null = null
+  private dribbleT = -1
+  private ballVisible = true
   phase: BallPhase = 'ready'
   paused = false
   private container: HTMLElement
@@ -231,6 +255,11 @@ export class GameEngine {
 
     this.buildArena()
     this.scene.add(this.arena)
+    const fig = this.buildFigure()
+    this.opponent = fig.group
+    this.opponentParts = fig
+    this.opponent.visible = false
+    this.arena.add(this.opponent)
 
     // ball
     const ballTex = makeBallTexture()
@@ -403,6 +432,115 @@ export class GameEngine {
     this.arena.add(net)
   }
 
+  /** Simple low-poly basketball player (built once, posed every frame). */
+  private buildFigure() {
+    const group = new THREE.Group()
+    const jersey = this.track(new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.7, transparent: true }))
+    const skin = this.track(new THREE.MeshStandardMaterial({ color: '#c68642', roughness: 0.8, transparent: true }))
+    const shorts = this.track(new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.8, transparent: true }))
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z = 0) => {
+      const m = new THREE.Mesh(this.track(geo), mat)
+      m.position.set(x, y, z)
+      m.castShadow = true
+      return m
+    }
+    group.add(mesh(new THREE.CapsuleGeometry(0.22, 0.5, 6, 12), jersey, 0, 1.25))
+    group.add(mesh(new THREE.SphereGeometry(0.12, 16, 12), skin, 0, 1.78))
+    group.add(mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.25, 12), shorts, 0, 0.88))
+    for (const x of [-0.11, 0.11]) group.add(mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.8, 10), skin, x, 0.42))
+    const arm = (x: number) => {
+      const pivot = new THREE.Group()
+      pivot.position.set(x, 1.52, 0)
+      pivot.add(mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.68, 10), skin, 0, -0.34))
+      group.add(pivot)
+      return pivot
+    }
+    const armL = arm(-0.29)
+    const armR = arm(0.29)
+    return { group, armL, armR, mats: [jersey, skin, shorts] }
+  }
+
+  /** Shows / hides the computer player. */
+  setOpponent(o: OpponentView | null) {
+    this.opponent.visible = o !== null
+    if (!o) return
+    const g = this.opponent
+    g.position.set(o.x, 0, o.z)
+    // the figure's front is +z in its local frame
+    g.rotation.y = Math.atan2(o.faceX - o.x, o.faceZ - o.z)
+    const { armL, armR, mats } = this.opponentParts
+    const w = o.windup ?? 0
+    const up = o.armsUp ? Math.PI * 0.95 : w > 0 ? Math.PI * (0.55 + 0.4 * w) : 0.35
+    armL.rotation.x = -up
+    armR.rotation.x = -up
+    armL.rotation.z = o.armsUp ? -0.15 : -0.12
+    armR.rotation.z = o.armsUp ? 0.15 : 0.12
+    for (const m of mats) m.opacity = o.ghost ? 0.45 : 1
+  }
+
+  /** Ball held or dribbled by the computer, in court coordinates (null = the player's ball). */
+  setNpcBall(p: Vec3 | null) {
+    this.npcBall = p
+  }
+
+  /** Hides the player's ball (e.g. between possessions). */
+  setBallVisible(v: boolean) {
+    this.ballVisible = v
+    this.ballMesh.visible = v
+  }
+
+  /** One dribble bounce of the player's ball (visual). */
+  dribble() {
+    this.dribbleT = 0
+  }
+
+  /**
+   * Places the player on the court (x sideways, z = distance from the rim plane). Physics stays
+   * relative to the player, so the hoop and the arena are moved instead of the camera.
+   */
+  setCourtPos(x: number, z: number) {
+    this.court = { x, z }
+    this.distance = z
+    this.hoop = makeHoop(z, -x)
+    this.arena.position.set(-x, 0, -z)
+    this.camera.position.set(0, EYE_HEIGHT, 0.35)
+    if (this.phase !== 'flying' && this.phase !== 'resolving') this.placeBallAtHand()
+  }
+
+  getCourtPos() {
+    return { ...this.court }
+  }
+
+  /** Where the camera looks: the hoop, or a court point (smoothly turns). */
+  setLook(target: 'hoop' | Vec3, snap = false) {
+    this.lookMode = target
+    if (snap) {
+      this.lookCur.copy(this.lookGoal())
+      this.camera.lookAt(this.lookCur)
+    }
+  }
+
+  private lookGoal(): THREE.Vector3 {
+    const t = this.lookMode === 'hoop' ? { x: 0, y: 2.0, z: 0 } : this.lookMode
+    return new THREE.Vector3(t.x - this.court.x, t.y, t.z - this.court.z)
+  }
+
+  /** Launches the computer's shot from a court position. */
+  shootNpc(from: Vec3, vel: Vec3): boolean {
+    if (this.phase === 'flying' || this.phase === 'resolving' || this.paused) return false
+    const p = { x: from.x - this.court.x, y: from.y, z: from.z - this.court.z }
+    this.npcBall = null
+    this.sim = createBall(p, vel)
+    this.lastShot = { pitchDeg: 0, speed: Math.hypot(vel.x, vel.y, vel.z), yawDeg: 0, speedRatio: 1 }
+    this.acc.t = 0
+    this.phase = 'flying'
+    this.ballVisible = true
+    this.ballMesh.visible = true
+    this.trailCount = 0
+    this.pushTrail(p)
+    return true
+  }
+
   private resize() {
     const w = Math.max(1, this.container.clientWidth)
     const h = Math.max(1, this.container.clientHeight)
@@ -415,13 +553,9 @@ export class GameEngine {
 
   /** Moves the hoop to `distance` meters in front of the player. */
   setDistance(distance: number, side: 1 | -1 = this.side) {
-    this.distance = distance
     this.side = side
-    this.hoop = makeHoop(distance)
-    this.arena.position.set(0, 0, -distance)
-    this.camera.position.set(0, EYE_HEIGHT, 0.35)
-    this.camera.lookAt(0, 2.0, -distance)
-    if (this.phase !== 'flying' && this.phase !== 'resolving') this.placeBallAtHand()
+    this.setCourtPos(0, distance)
+    this.setLook('hoop', true)
   }
 
   getDistance() {
@@ -447,7 +581,24 @@ export class GameEngine {
 
   private placeBallAtHand(t = performance.now() / 1000) {
     if (this.phase === 'flying' || this.phase === 'resolving') return
+    this.ballMesh.visible = this.ballVisible
+    if (this.npcBall) {
+      const b = this.npcBall
+      this.ballMesh.position.set(b.x - this.court.x, b.y, b.z - this.court.z)
+      this.shadowBlob.visible = true
+      this.shadowBlob.position.set(b.x - this.court.x, 0.005, b.z - this.court.z)
+      return
+    }
     const r = releasePoint(this.side)
+    if (this.dribbleT >= 0 && this.phase === 'ready') {
+      // bounce: hand (1.0 m) → floor → hand in 0.45 s, in front of the player
+      const k = this.dribbleT / 0.45
+      const y = BALL_RADIUS + (1.0 - BALL_RADIUS) * Math.abs(Math.cos(k * Math.PI))
+      this.ballMesh.position.set(this.side * 0.3, y, -1.3)
+      this.shadowBlob.visible = true
+      this.shadowBlob.position.set(this.side * 0.3, 0.005, -1.3)
+      return
+    }
     let x = r.x
     let y = r.y
     if (this.phase === 'held') {
@@ -475,6 +626,8 @@ export class GameEngine {
     this.lastShot = { pitchDeg: p.pitchDeg, speed: p.speed, yawDeg: p.yawDeg, speedRatio: ideal ? p.speed / ideal : 1 }
     this.acc.t = 0
     this.phase = 'flying'
+    this.ballVisible = true
+    this.ballMesh.visible = true
     this.trailCount = 0
     this.pushTrail(from)
     return true
@@ -517,6 +670,12 @@ export class GameEngine {
   }
 
   private update(dt: number, t: number) {
+    if (this.dribbleT >= 0) {
+      this.dribbleT += dt
+      if (this.dribbleT > 0.45) this.dribbleT = -1
+    }
+    this.lookCur.lerp(this.lookGoal(), 1 - Math.exp(-dt * 5))
+    this.camera.lookAt(this.lookCur)
     if (this.phase === 'ready' || this.phase === 'held') this.placeBallAtHand(t)
     const sim = this.sim
     if (sim && (this.phase === 'flying' || this.phase === 'resolving')) {
