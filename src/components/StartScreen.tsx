@@ -28,10 +28,12 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
   return (
     <div className="screen start">
       <header className="hero">
+        <div className="hero-kicker">LIVE · 웹캠 모션 농구</div>
         <h1>
-          🏀 모션 농구 챌린지
+          Motion
+          <span>Basketball</span>
         </h1>
-        <p>웹캠으로 팔과 손가락 동작을 인식해 1인칭 3D 코트에서 슛을 던지세요.</p>
+        <p>🏀 모션 농구 챌린지 — 웹캠으로 손목·팔 동작을 인식해 1인칭 3D 코트에서 슛을 던지세요.</p>
       </header>
 
       <div className="start-grid">
