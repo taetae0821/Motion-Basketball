@@ -18,13 +18,13 @@ import { GUIDE_MAX_DEV, GUIDE_MIN_DEV, guideDeviation } from './wristSnap'
 describe('wrist speed → power', () => {
   it('the usual snap speed gives exactly the right power; faster = longer, slower = shorter', () => {
     expect(snapPowerRatio(400, 400)).toBeCloseTo(1)
-    expect(snapPowerRatio(800, 400)).toBeCloseTo(1.18)
-    expect(snapPowerRatio(200, 400)).toBeCloseTo(0.82)
+    expect(snapPowerRatio(800, 400)).toBeCloseTo(1.12)
+    expect(snapPowerRatio(200, 400)).toBeCloseTo(0.88)
     expect(snapPowerRatio(600, 400)).toBeGreaterThan(snapPowerRatio(500, 400))
   })
   it('a very fast snap is capped (no more balls flying far over the hoop)', () => {
-    expect(snapPowerRatio(5000, 400)).toBeLessThanOrEqual(1.3)
-    expect(snapPowerRatio(10, 400)).toBeGreaterThanOrEqual(0.7)
+    expect(snapPowerRatio(5000, 400)).toBeLessThanOrEqual(1.2)
+    expect(snapPowerRatio(10, 400)).toBeGreaterThanOrEqual(0.75)
   })
   it('the shot carries the ratio and the measured wrist speed', () => {
     const s = mapSnapToShot({ amount: 50, speed: 560 }, undefined, 400)
@@ -46,7 +46,7 @@ describe('wrist speed → power', () => {
 
   it('snaps around the usual speed go in at every distance', () => {
     for (const d of [2.5, 4.6, 6.75, 8]) {
-      for (const n of [0.7, 1, 1.5]) expect(shotScores(d, snapPowerRatio(400 * n, 400)), `${d}m ×${n}`).toBe(true)
+      for (const n of [0.6, 1, 2]) expect(shotScores(d, snapPowerRatio(400 * n, 400)), `${d}m ×${n}`).toBe(true)
     }
   })
   it('a much faster snap goes long, a much slower one falls short', () => {
@@ -124,5 +124,18 @@ describe('guide hand', () => {
       t += 33
     }
     expect(rel?.type === 'release' && rel.shot.guideMissed).toBeFalsy()
+  })
+})
+
+describe('adaptive reference speed', () => {
+  it('follows the player: someone who always snaps hard gets normal power after a few shots', async () => {
+    const { adaptiveRef } = await import('./shotController')
+    expect(adaptiveRef(900, [])).toBe(900)
+    const hard = [1800, 1750, 1850, 1800, 1820]
+    const ref = adaptiveRef(900, hard)
+    expect(ref).toBeGreaterThan(1700)
+    expect(snapPowerRatio(1800, ref)).toBeCloseTo(1, 1)
+    // the first hard snap with the default reference is only a little long, not over the hoop
+    expect(snapPowerRatio(1800, 900)).toBeLessThanOrEqual(1.12 + 1e-9)
   })
 })

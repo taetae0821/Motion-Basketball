@@ -127,7 +127,8 @@ export function loadSettings(): Settings {
       flickMinEnd: num(raw.flickMinEnd, d.flickMinEnd, -90, 0),
       flickWindow: num(raw.flickWindow, d.flickWindow, 100, 800),
       flickInvert: raw.flickInvert === true,
-      snapRefSpeed: num(raw.snapRefSpeed, d.snapRefSpeed, 50, 5000),
+      // only a learned reference is kept (older versions stored the old default of 400)
+      snapRefSpeed: raw.snapLearned ? num(raw.snapRefSpeed, d.snapRefSpeed, 50, 5000) : d.snapRefSpeed,
       snapLearned:
         raw.snapLearned && typeof raw.snapLearned.tpr === 'number' && typeof raw.snapLearned.fpr === 'number'
           ? raw.snapLearned

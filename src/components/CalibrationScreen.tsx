@@ -185,7 +185,7 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             const sn = e.shot.snap
             const ratio = e.shot.powerRatio ?? 1
             setMessage(
-              `손목 스냅 슛: 손목 속도 ${Math.round(sn.speed)}°/s (기준 ${Math.round(settingsRef.current.snapRefSpeed)}°/s) → 파워 ${Math.round(ratio * 100)}%` +
+              `손목 스냅 슛: 손목 속도 ${Math.round(sn.speed)}°/s (기준 ${Math.round(c.effectiveRef)}°/s) → 파워 ${Math.round(ratio * 100)}%` +
                 (ratio > 1.04 ? ' · 길게' : ratio < 0.96 ? ' · 짧게' : ' · 딱 맞음') +
                 (e.shot.guideMissed ? ` · ${offHandName(settingsRef.current)}이 떨어져 옆으로 빠짐` : ''),
             )

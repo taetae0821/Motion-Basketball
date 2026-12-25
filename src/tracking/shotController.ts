@@ -107,6 +107,16 @@ const DEFAULT_OPTIONS: ControllerOptions = {
   rng: Math.random,
 }
 
+/** the reference snap speed adapts to the player's last few snaps */
+export const ADAPT_SHOTS = 6
+
+/** Median of the base reference and the recent snap speeds (the base counts as one vote). */
+export function adaptiveRef(base: number, recent: number[]): number {
+  const xs = [base, ...recent.slice(-ADAPT_SHOTS)].sort((a, b) => a - b)
+  const m = xs.length >> 1
+  return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2
+}
+
 /** guide-hand contact is judged on the closest wrist distance in this window before release */
 export const GUIDE_WINDOW_MS = 200
 /** when the guide hand goes onto the ball, the aim from this long before is kept */
@@ -127,6 +137,8 @@ export class ShotController {
   aimNeutral: Vec2
   snapRefSpeed: number
   guideRequired: boolean
+  /** recent snap speeds (deg/s) that fired shots, for the adaptive reference */
+  recentSnaps: number[] = []
   /** the guide hand is on the ball right now (wrists together) */
   touching = false
   /** latest wrist distance, for the UI */
@@ -166,6 +178,11 @@ export class ShotController {
     if (o.aimNeutral) this.aimNeutral = o.aimNeutral
     if (o.snapRefSpeed) this.snapRefSpeed = o.snapRefSpeed
     if (o.guideRequired !== undefined) this.guideRequired = o.guideRequired
+  }
+
+  /** reference snap speed in use: the user's usual speed, adapted to the recent snaps */
+  get effectiveRef(): number {
+    return adaptiveRef(this.snapRefSpeed, this.recentSnaps)
   }
 
   /** current (smoothed) off-hand aim, null when the off hand is down or aiming is disabled */
@@ -292,12 +309,13 @@ export class ShotController {
           events.push({ type: 'hint', t: frame.t, message: SNAP_MESSAGES.tooShort })
           break
         }
-        const shot = mapSnapToShot(snap, this.calibration, this.snapRefSpeed, this.aim)
+        const shot = mapSnapToShot(snap, this.calibration, this.effectiveRef, this.aim)
         if (shot.power < this.calibration.minPower) {
           events.push({ type: 'hint', t: frame.t, message: SNAP_MESSAGES.weak })
           break
         }
         this.state = 'flying'
+        this.recentSnaps = [...this.recentSnaps, snap.speed].slice(-ADAPT_SHOTS)
         events.push({ type: 'release', t: frame.t, shot: this.withGuide(shot, frame.t) })
         break
       }

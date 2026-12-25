@@ -186,11 +186,13 @@ export function mapFeaturesToShot(
 }
 
 /** Default wrist-snap speed (deg/s) that maps to power 0.5, until the user's own snaps are learned. */
-export const DEFAULT_SNAP_REF_SPEED = 400
-/** how strongly the wrist speed changes the power: doubling the speed = +18 % launch speed */
-export const SNAP_POWER_GAIN = 0.18
-export const SNAP_RATIO_MIN = 0.7
-export const SNAP_RATIO_MAX = 1.3
+/** typical measured snap speed at 30 fps webcams (a snap is only 2–4 frames long) */
+export const DEFAULT_SNAP_REF_SPEED = 900
+/** how strongly the wrist speed changes the power: doubling the speed = +12 % launch speed */
+export const SNAP_POWER_GAIN = 0.12
+export const SNAP_RATIO_MIN = 0.75
+/** capped low so an extra-hard snap only goes a little long instead of over the hoop */
+export const SNAP_RATIO_MAX = 1.2
 
 /**
  * Wrist speed → launch speed relative to the ideal one for the distance. The player's usual
