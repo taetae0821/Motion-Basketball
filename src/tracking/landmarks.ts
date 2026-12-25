@@ -149,6 +149,31 @@ export function evaluateArm(
   }
 }
 
+/**
+ * Looser body measurements for dribbling / moving: only needs both shoulders.
+ *  - wristY: shooting wrist height above the shoulder (shoulder widths); allowed slightly out of
+ *    frame and at lower confidence, because a dribbling hand at the waist is often cut off
+ *  - bodyX: shoulder midpoint relative to the image center (shoulder widths, + = player's right)
+ */
+export function bodyMeasures(
+  landmarks: LM[] | undefined,
+  hand: ShootingHand,
+  aspect: number,
+): { wristY: number | null; bodyX: number | null } {
+  if (!landmarks || landmarks.length < 17) return { wristY: null, bodyX: null }
+  const idx = armIndices(hand)
+  const s = landmarks[idx.shoulder]
+  const os = landmarks[idx.otherShoulder]
+  const w = landmarks[idx.wrist]
+  if ((s.visibility ?? 1) < MIN_VISIBILITY || (os.visibility ?? 1) < MIN_VISIBILITY) return { wristY: null, bodyX: null }
+  const ps = toPlayerSpace(s, aspect)
+  const po = toPlayerSpace(os, aspect)
+  const sw = Math.max(dist2(ps, po), 0.05)
+  const bodyX = ((ps.x + po.x) / 2 - aspect / 2) / sw
+  const wristY = (w.visibility ?? 1) >= 0.3 && w.y < 1.25 ? (toPlayerSpace(w, aspect).y - ps.y) / sw : null
+  return { wristY, bodyX }
+}
+
 export const ISSUE_MESSAGES: Record<ArmIssue, string> = {
   noPose: '몸이 인식되지 않습니다. 상체가 화면에 들어오도록 카메라에서 조금 떨어져 주세요.',
   lowConfidence: '관절 인식 신뢰도가 낮습니다. 조명을 밝게 하고 팔이 가려지지 않게 해 주세요.',

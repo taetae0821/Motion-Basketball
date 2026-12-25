@@ -35,6 +35,10 @@ export interface TrackingFrame {
   flex?: number | null
   /** the other (aiming) arm; webcam only */
   offArm?: ArmSample | null
+  /** shooting wrist height for dribbling (looser than `arm`); webcam only */
+  wristY?: number | null
+  /** body position left/right in the camera image (shoulder widths); webcam only */
+  bodyX?: number | null
 }
 
 /**

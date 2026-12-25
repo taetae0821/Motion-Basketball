@@ -1,4 +1,4 @@
-import { armIndices, evaluateArm, ISSUE_MESSAGES, type ArmEvaluation, type LM, type ShootingHand } from './landmarks'
+import { armIndices, bodyMeasures, evaluateArm, ISSUE_MESSAGES, type ArmEvaluation, type LM, type ShootingHand } from './landmarks'
 import { HAND, pickHandForWrist, pinchRatio } from './pinch'
 import type { TrackingFrame } from './shotController'
 import { wristFlex } from './wristSnap'
@@ -45,6 +45,7 @@ export function analyzeFrame(
   const pinch = handIndex >= 0 ? pinchRatio(result.hands[handIndex], aspect) : null
   const flex = handIndex >= 0 ? measureFlex(result, hand, handIndex) : null
   const offArm = evaluateArm(result.pose, result.poseWorld, hand === 'right' ? 'left' : 'right', aspect, t)
+  const body = bodyMeasures(result.pose, hand, aspect)
   const problem = !arm.ok ? ISSUE_MESSAGES[arm.issues[0]] : pinch === null ? HAND_MISSING_MESSAGE : null
   return {
     frame: {
@@ -53,6 +54,8 @@ export function analyzeFrame(
       pinch: arm.ok ? pinch : null,
       flex: arm.ok ? flex : null,
       offArm: offArm.ok ? offArm.sample : null,
+      wristY: body.wristY,
+      bodyX: body.bodyX,
     },
     arm,
     handIndex,
