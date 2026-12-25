@@ -14,7 +14,7 @@ import { DevCourtKeys, DevKeyboard, DevMouseInput } from '../input/devInput'
 import { clamp } from '../lib/vec'
 import { controllerOptions, DEV_CALIBRATION, offHandName, useSessionStatus, type Settings } from '../settings'
 import { DribbleDetector, handsUp } from '../tracking/dribble'
-import { ShotController, type TrackingFrame } from '../tracking/shotController'
+import { GUIDE_MISS_MESSAGE, ShotController, type TrackingFrame } from '../tracking/shotController'
 import type { WebcamSession } from '../tracking/webcamSession'
 import { CameraPreview } from './CameraPreview'
 import { CameraStatus } from './CameraStatus'
@@ -186,10 +186,17 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
           }
           const s = e.shot
           engine.shoot(
-            { speed: s.speed * plan.speedMul, arcDeg: s.arcDeg, yawDeg: s.yawDeg + plan.yawNoise },
+            {
+              speed: s.speed * plan.speedMul,
+              powerRatio: s.powerRatio !== undefined ? s.powerRatio * plan.speedMul : undefined,
+              arcDeg: s.arcDeg,
+              yawDeg: s.yawDeg + plan.yawNoise,
+              extraYawDeg: s.extraYawDeg,
+            },
             ASSIST_LEVELS[plan.contest > 0.3 ? 'hard' : settingsRef.current.assist],
           )
-          if (plan.contest > 0.5 && !plan.blocked) say('수비가 붙어 있어 슛이 흔들렸어요', 'info')
+          if (s.guideMissed) say(GUIDE_MISS_MESSAGE, 'bad')
+          else if (plan.contest > 0.5 && !plan.blocked) say('수비가 붙어 있어 슛이 흔들렸어요', 'info')
         }
       }
     },

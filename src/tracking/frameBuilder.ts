@@ -56,6 +56,7 @@ export function analyzeFrame(
       offArm: offArm.ok ? offArm.sample : null,
       wristY: body.wristY,
       bodyX: body.bodyX,
+      handGap: body.handGap,
     },
     arm,
     handIndex,

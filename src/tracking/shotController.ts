@@ -15,6 +15,8 @@ import {
   aimFromOffArm,
   AimSmoother,
   DEFAULT_AIM_NEUTRAL,
+  GUIDE_TOUCH,
+  guideDeviation,
   isAboveHead,
   isRaised,
   WristFlickDetector,
@@ -39,6 +41,8 @@ export interface TrackingFrame {
   wristY?: number | null
   /** body position left/right in the camera image (shoulder widths); webcam only */
   bodyX?: number | null
+  /** distance between the two wrists (shoulder widths), null = not measurable; webcam only */
+  handGap?: number | null
 }
 
 /**
@@ -84,8 +88,11 @@ export interface ControllerOptions {
   flickInvert: boolean
   offHandAim: boolean
   aimNeutral: Vec2
-  /** the user's typical snap speed (deg/s) → power 0.5 */
+  /** the user's typical snap speed (deg/s) → exactly the right power */
   snapRefSpeed: number
+  /** the guide (off) hand must be on the ball at release, otherwise the shot goes off line */
+  guideRequired: boolean
+  rng: () => number
 }
 
 const DEFAULT_OPTIONS: ControllerOptions = {
@@ -96,7 +103,16 @@ const DEFAULT_OPTIONS: ControllerOptions = {
   offHandAim: true,
   aimNeutral: DEFAULT_AIM_NEUTRAL,
   snapRefSpeed: DEFAULT_SNAP_REF_SPEED,
+  guideRequired: false,
+  rng: Math.random,
 }
+
+/** guide-hand contact is judged on the closest wrist distance in this window before release */
+export const GUIDE_WINDOW_MS = 200
+/** when the guide hand goes onto the ball, the aim from this long before is kept */
+export const AIM_LATCH_MS = 250
+
+export const GUIDE_MISS_MESSAGE = '왼손이 공에서 떨어져 슛이 옆으로 빠졌어요. 슛할 때 왼손을 공(오른손)에 붙이세요.'
 
 export class ShotController {
   state: ShotState = 'ready'
@@ -110,6 +126,14 @@ export class ShotController {
   offHandAim: boolean
   aimNeutral: Vec2
   snapRefSpeed: number
+  guideRequired: boolean
+  /** the guide hand is on the ball right now (wrists together) */
+  touching = false
+  /** latest wrist distance, for the UI */
+  handGap: number | null = null
+  private rng: () => number
+  private gaps: { t: number; gap: number | null }[] = []
+  private aimHistory: { t: number; aim: Aim | null }[] = []
   /** last signed wrist bend (after invert), for the UI */
   flex: number | null = null
   private grabTime = 0
@@ -126,6 +150,8 @@ export class ShotController {
     this.offHandAim = o.offHandAim
     this.aimNeutral = o.aimNeutral
     this.snapRefSpeed = o.snapRefSpeed
+    this.guideRequired = o.guideRequired
+    this.rng = o.rng
   }
 
   setOptions(o: Partial<ControllerOptions>) {
@@ -139,6 +165,7 @@ export class ShotController {
     if (o.offHandAim !== undefined) this.offHandAim = o.offHandAim
     if (o.aimNeutral) this.aimNeutral = o.aimNeutral
     if (o.snapRefSpeed) this.snapRefSpeed = o.snapRefSpeed
+    if (o.guideRequired !== undefined) this.guideRequired = o.guideRequired
   }
 
   /** current (smoothed) off-hand aim, null when the off hand is down or aiming is disabled */
@@ -165,6 +192,26 @@ export class ShotController {
     this.flick.reset()
     this.aimSmoother.reset()
     this.history.clear()
+    this.gaps = []
+    this.aimHistory = []
+    this.touching = false
+  }
+
+  /** Smallest wrist distance shortly before `t` (null if the guide hand wasn't seen at all). */
+  private guideGap(t: number): number | null {
+    let best: number | null = null
+    for (const g of this.gaps) {
+      if (g.t < t - GUIDE_WINDOW_MS || g.t > t || g.gap === null) continue
+      best = best === null ? g.gap : Math.min(best, g.gap)
+    }
+    return best
+  }
+
+  /** Adds the guide-hand penalty to a shot that is about to be fired. */
+  private withGuide(shot: ShotParams, t: number): ShotParams {
+    if (!this.guideRequired) return shot
+    const dev = guideDeviation(this.guideGap(t), this.rng)
+    return dev === 0 ? shot : { ...shot, extraYawDeg: dev, guideMissed: true }
   }
 
   /** Arm motion right before `releaseTime` → shot, or a cancel reason. */
@@ -176,7 +223,25 @@ export class ShotController {
   }
 
   update(frame: TrackingFrame): ShotEvent[] {
-    this.aimSmoother.update(this.offHandAim ? aimFromOffArm(frame.offArm ?? null, this.aimNeutral) : null, frame.t)
+    const t = frame.t
+    const gap = frame.handGap ?? null
+    this.handGap = gap
+    this.gaps.push({ t, gap })
+    while (this.gaps.length && this.gaps[0].t < t - 1000) this.gaps.shift()
+    const touching = gap !== null && gap <= GUIDE_TOUCH
+    if (touching && !this.touching) {
+      // guide hand just went onto the ball: keep the aim it had before moving there
+      const before = this.aimHistory.filter((a) => a.t <= t - AIM_LATCH_MS)
+      const latched = before.length ? before[before.length - 1].aim : this.aimHistory[0]?.aim
+      if (latched !== undefined) this.aimSmoother.set(latched, t)
+    }
+    this.touching = touching
+    // while the guide hand is on the ball the aim stays fixed
+    if (!touching) {
+      this.aimSmoother.update(this.offHandAim ? aimFromOffArm(frame.offArm ?? null, this.aimNeutral) : null, t)
+    }
+    this.aimHistory.push({ t, aim: this.aimSmoother.aim && { ...this.aimSmoother.aim } })
+    while (this.aimHistory.length && this.aimHistory[0].t < t - 1000) this.aimHistory.shift()
     return this.trigger === 'snap' ? this.updateSnap(frame) : this.updatePinch(frame)
   }
 
@@ -233,7 +298,7 @@ export class ShotController {
           break
         }
         this.state = 'flying'
-        events.push({ type: 'release', t: frame.t, shot })
+        events.push({ type: 'release', t: frame.t, shot: this.withGuide(shot, frame.t) })
         break
       }
       case 'waiting':
@@ -280,7 +345,7 @@ export class ShotController {
             break
           }
           this.state = 'flying'
-          events.push({ type: 'release', t: frame.t, shot })
+          events.push({ type: 'release', t: frame.t, shot: this.withGuide(shot, releaseTime) })
         }
         break
       case 'waiting':

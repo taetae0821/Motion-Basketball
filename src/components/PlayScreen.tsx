@@ -4,7 +4,7 @@ import { initialChallenge, pointsFor, recordShot, STAGES, successRate, type Chal
 import { ASSIST_LEVELS } from '../game/physics'
 import { DevKeyboard, DevMouseInput } from '../input/devInput'
 import { controllerOptions, DEV_CALIBRATION, offHandName, useSessionStatus, type Settings } from '../settings'
-import { ShotController, type TrackingFrame } from '../tracking/shotController'
+import { GUIDE_MISS_MESSAGE, ShotController, type TrackingFrame } from '../tracking/shotController'
 import type { WebcamSession } from '../tracking/webcamSession'
 import { AIM_ARC_LIMIT, AIM_YAW_LIMIT, type Aim } from '../tracking/wristSnap'
 import { CameraPreview } from './CameraPreview'
@@ -30,6 +30,8 @@ interface LastShot {
   pitchDeg: number
   speed: number
   aimed: boolean
+  /** wrist snap speed (deg/s), snap mode */
+  wristSpeed?: number
 }
 
 /** Dev mouse: pinch semantics (button = pinch), no off-hand. */
@@ -172,11 +174,18 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
         } else if (e.type === 'release') {
           const s = e.shot
           const ok = fire(
-            { speed: s.speed, arcDeg: s.arcDeg, yawDeg: s.yawDeg },
-            { power: s.power, arcDeg: s.arcDeg, yawDeg: s.yawDeg, aimed: s.aimed },
+            { speed: s.speed, arcDeg: s.arcDeg, yawDeg: s.yawDeg, powerRatio: s.powerRatio, extraYawDeg: s.extraYawDeg },
+            {
+              power: s.powerRatio ?? s.power,
+              arcDeg: s.arcDeg,
+              yawDeg: s.yawDeg,
+              aimed: s.aimed,
+              wristSpeed: s.snap?.speed,
+            },
           )
           setTracking((t) => ({ ...t, holding: false }))
           if (!ok) controller.current.armNext()
+          else if (s.guideMissed) say(GUIDE_MISS_MESSAGE, 'bad')
           else if (s.hints.length) say(s.hints[0], 'info')
         }
       }
@@ -320,7 +329,12 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
 
       {lastShot && (
         <div className="hud shot-info">
-          {lastShot.power !== null && <span>파워 {Math.round(lastShot.power * 100)}%</span>}
+          {lastShot.power !== null && (
+            <span>
+              파워 {Math.round(lastShot.power * 100)}%
+              {lastShot.wristSpeed !== undefined && ` (손목 ${Math.round(lastShot.wristSpeed)}°/s)`}
+            </span>
+          )}
           <span>
             아치 {fmtDeg(lastShot.arcDeg)} (발사각 {lastShot.pitchDeg.toFixed(0)}°)
           </span>

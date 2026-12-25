@@ -34,6 +34,8 @@ interface Live {
   aboveHead: boolean
   aim: Aim | null
   offArmOk: boolean
+  handGap: number | null
+  touching: boolean
   fps: number
 }
 
@@ -181,8 +183,11 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             setMessage(`슛 감지: 손목 속도 ${f.motionSpeed.toFixed(1)} · 팔꿈치 ${Math.round(f.elbowAngle)}°`)
           } else if (e.shot.snap && learnRef.current.phase === 'idle') {
             const sn = e.shot.snap
+            const ratio = e.shot.powerRatio ?? 1
             setMessage(
-              `손목 스냅 슛 감지: ${Math.round(sn.amount)}° · ${Math.round(sn.speed)}°/s → 파워 ${Math.round(e.shot.power * 100)}%`,
+              `손목 스냅 슛: 손목 속도 ${Math.round(sn.speed)}°/s (기준 ${Math.round(settingsRef.current.snapRefSpeed)}°/s) → 파워 ${Math.round(ratio * 100)}%` +
+                (ratio > 1.04 ? ' · 길게' : ratio < 0.96 ? ' · 짧게' : ' · 딱 맞음') +
+                (e.shot.guideMissed ? ` · ${offHandName(settingsRef.current)}이 떨어져 옆으로 빠짐` : ''),
             )
           }
           window.clearTimeout(timer)
@@ -208,6 +213,8 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
         aboveHead: s ? isAboveHead(s) : false,
         aim: c.aim && { ...c.aim },
         offArmOk: a.offArm.ok,
+        handGap: c.handGap,
+        touching: c.touching,
         fps: u.fps,
       })
     })
@@ -343,9 +350,23 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
                   아치 <b>{live?.aim ? fmtDeg(live.aim.arcDeg) : '—'}</b>
                 </div>
                 <div>
-                  상태 <b className={live?.aim ? 'tag hot' : 'tag'}>{live?.aim ? '조준 중' : live?.offArmOk ? '손을 드세요' : '인식 안 됨'}</b>
+                  상태{' '}
+                  <b className={live?.aim ? 'tag hot' : 'tag'}>
+                    {live?.touching ? '고정됨' : live?.aim ? '조준 중' : live?.offArmOk ? '손을 드세요' : '인식 안 됨'}
+                  </b>
                 </div>
               </div>
+              {settings.guideRequired && (
+                <p className="small">
+                  {offHand} 받치기{' '}
+                  <b className={live?.touching ? 'tag hot' : 'tag'}>
+                    {live?.touching ? '공에 붙음 ✔' : live?.handGap != null ? '떨어짐' : '인식 안 됨'}
+                  </b>{' '}
+                  <span className="muted">
+                    두 손목 거리 {live?.handGap != null ? live.handGap.toFixed(2) : '—'} (0.80 이하면 붙음)
+                  </span>
+                </p>
+              )}
               <div className="row gap">
                 <button
                   disabled={!live?.aim}
@@ -530,6 +551,14 @@ export function CalibrationScreen({ session, settings, onChange, onDone, onPlay 
             <label className="check">
               <input type="checkbox" checked={settings.offHandAim} onChange={(e) => set('offHandAim', e.target.checked)} />
               {offHand}으로 조준(좌우·아치) 조절
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={settings.guideRequired}
+                onChange={(e) => set('guideRequired', e.target.checked)}
+              />
+              슛할 때 {offHand} 받치기 필수
             </label>
             {!snap && (
               <>

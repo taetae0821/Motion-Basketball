@@ -178,4 +178,29 @@ export class AimSmoother {
     this.aim = null
     this.lastSeen = -Infinity
   }
+
+  /** Overwrite the current aim (used to latch the aim when the guide hand goes onto the ball). */
+  set(aim: Aim | null, t: number) {
+    this.aim = aim && { ...aim }
+    this.lastSeen = t
+  }
+}
+
+/** Wrists at most this far apart (shoulder widths) = the guide hand is on the ball. */
+export const GUIDE_TOUCH = 0.8
+/** At this distance (or when the guide hand isn't seen) the deviation is at its maximum. */
+export const GUIDE_FAR = 1.8
+export const GUIDE_MIN_DEV = 4
+export const GUIDE_MAX_DEV = 12
+
+/**
+ * Sideways error (degrees) when the guide hand is not on the ball at release:
+ * 0 when the wrists are together, otherwise 4°..12° to a random side (the ball slips off line).
+ * `gap` = distance between the wrists in shoulder widths, null = guide hand not visible.
+ */
+export function guideDeviation(gap: number | null, rng: () => number = Math.random): number {
+  if (gap !== null && gap <= GUIDE_TOUCH) return 0
+  const g = gap ?? GUIDE_FAR
+  const mag = GUIDE_MIN_DEV + (GUIDE_MAX_DEV - GUIDE_MIN_DEV) * clamp((g - GUIDE_TOUCH) / (GUIDE_FAR - GUIDE_TOUCH), 0, 1)
+  return (rng() < 0.5 ? -1 : 1) * mag
 }

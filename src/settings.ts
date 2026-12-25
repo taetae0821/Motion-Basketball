@@ -45,6 +45,8 @@ export interface Settings {
   snapLearned: { tpr: number; fpr: number; positives: number; negatives: number } | null
   /** aim (sideways angle + arc) with the non-shooting hand */
   offHandAim: boolean
+  /** the off hand must be on the ball when shooting, otherwise the shot goes off line */
+  guideRequired: boolean
   aimNeutral: Vec2
 }
 
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   snapRefSpeed: DEFAULT_SNAP_REF_SPEED,
   snapLearned: null,
   offHandAim: true,
+  guideRequired: true,
   aimNeutral: { ...DEFAULT_AIM_NEUTRAL },
 }
 
@@ -80,6 +83,7 @@ export function controllerOptions(s: Settings): Partial<ControllerOptions> {
     flickInvert: s.flickInvert,
     snapRefSpeed: s.snapRefSpeed,
     offHandAim: s.offHandAim,
+    guideRequired: s.guideRequired,
     aimNeutral: s.aimNeutral,
   }
 }
@@ -129,6 +133,7 @@ export function loadSettings(): Settings {
           ? raw.snapLearned
           : null,
       offHandAim: raw.offHandAim ?? d.offHandAim,
+      guideRequired: raw.guideRequired ?? d.guideRequired,
       aimNeutral: {
         x: num(raw.aimNeutral?.x, d.aimNeutral.x, -3, 3),
         y: num(raw.aimNeutral?.y, d.aimNeutral.y, -3, 3),

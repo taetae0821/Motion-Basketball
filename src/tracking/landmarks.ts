@@ -159,19 +159,26 @@ export function bodyMeasures(
   landmarks: LM[] | undefined,
   hand: ShootingHand,
   aspect: number,
-): { wristY: number | null; bodyX: number | null } {
-  if (!landmarks || landmarks.length < 17) return { wristY: null, bodyX: null }
+): { wristY: number | null; bodyX: number | null; handGap: number | null } {
+  const none = { wristY: null, bodyX: null, handGap: null }
+  if (!landmarks || landmarks.length < 17) return none
   const idx = armIndices(hand)
   const s = landmarks[idx.shoulder]
   const os = landmarks[idx.otherShoulder]
   const w = landmarks[idx.wrist]
-  if ((s.visibility ?? 1) < MIN_VISIBILITY || (os.visibility ?? 1) < MIN_VISIBILITY) return { wristY: null, bodyX: null }
+  if ((s.visibility ?? 1) < MIN_VISIBILITY || (os.visibility ?? 1) < MIN_VISIBILITY) return none
   const ps = toPlayerSpace(s, aspect)
   const po = toPlayerSpace(os, aspect)
   const sw = Math.max(dist2(ps, po), 0.05)
   const bodyX = ((ps.x + po.x) / 2 - aspect / 2) / sw
   const wristY = (w.visibility ?? 1) >= 0.3 && w.y < 1.25 ? (toPlayerSpace(w, aspect).y - ps.y) / sw : null
-  return { wristY, bodyX }
+  // distance between the two wrists (guide hand on the ball?)
+  const ow = landmarks[armIndices(hand === 'right' ? 'left' : 'right').wrist]
+  const handGap =
+    (w.visibility ?? 1) >= 0.3 && (ow.visibility ?? 1) >= 0.3
+      ? dist2(toPlayerSpace(w, aspect), toPlayerSpace(ow, aspect)) / sw
+      : null
+  return { wristY, bodyX, handGap }
 }
 
 export const ISSUE_MESSAGES: Record<ArmIssue, string> = {

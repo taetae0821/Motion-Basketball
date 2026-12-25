@@ -127,6 +127,15 @@ export interface ShotParams {
   aimed: boolean
   /** wrist snap that fired the shot (snap mode) */
   snap?: { amount: number; speed: number }
+  /**
+   * launch speed relative to the ideal speed for the current distance (1 = exactly right).
+   * When set, the game uses this instead of the absolute `speed`.
+   */
+  powerRatio?: number
+  /** sideways error added after the aim assist (guide hand not on the ball) */
+  extraYawDeg?: number
+  /** the guide hand was off the ball at release */
+  guideMissed?: boolean
 }
 
 export type ShotTrigger = 'snap' | 'pinch'
@@ -178,6 +187,20 @@ export function mapFeaturesToShot(
 
 /** Default wrist-snap speed (deg/s) that maps to power 0.5, until the user's own snaps are learned. */
 export const DEFAULT_SNAP_REF_SPEED = 400
+/** how strongly the wrist speed changes the power: doubling the speed = +18 % launch speed */
+export const SNAP_POWER_GAIN = 0.18
+export const SNAP_RATIO_MIN = 0.7
+export const SNAP_RATIO_MAX = 1.3
+
+/**
+ * Wrist speed → launch speed relative to the ideal one for the distance. The player's usual
+ * snap speed (`refSpeed`) gives exactly the right power; faster goes long, slower falls short,
+ * on a log scale so a much faster snap doesn't send the ball far over the hoop.
+ */
+export function snapPowerRatio(speed: number, refSpeed: number, sensitivity = 1): number {
+  const n = Math.max((speed * sensitivity) / Math.max(refSpeed, 1), 1e-3)
+  return clamp(1 + SNAP_POWER_GAIN * Math.log2(n), SNAP_RATIO_MIN, SNAP_RATIO_MAX)
+}
 
 /**
  * Wrist-only shot: power comes from how fast the wrist snapped (relative to the user's learned
@@ -192,6 +215,7 @@ export function mapSnapToShot(
   const power = clamp((0.5 * snap.speed * cal.sensitivity) / Math.max(refSpeed, 1), 0, 1.25)
   return {
     power,
+    powerRatio: snapPowerRatio(snap.speed, refSpeed, cal.sensitivity),
     speed: SPEED_MIN + power * (SPEED_MAX - SPEED_MIN),
     arcDeg: aim ? aim.arcDeg : 0,
     yawDeg: aim ? aim.yawDeg : 0,

@@ -25,6 +25,10 @@ export interface ShotInput {
   speed: number
   arcDeg: number
   yawDeg: number
+  /** launch speed relative to the ideal speed for this distance; overrides `speed` when set */
+  powerRatio?: number
+  /** sideways error added after the aim assist (cannot be assisted away) */
+  extraYawDeg?: number
 }
 
 export interface ShotResult {
@@ -619,7 +623,10 @@ export class GameEngine {
     const from = releasePoint(this.side)
     const aim = aimPoint(this.hoop, from)
     const pitchDeg = pitchFromArc(from, this.hoop.rimCenter, input.arcDeg)
-    const p = applyAssist({ speed: input.speed, pitchDeg, yawDeg: input.yawDeg }, from, aim, assist)
+    const idealForShot = idealSpeed(from, aim, pitchDeg)
+    const speed = input.powerRatio !== undefined && idealForShot ? idealForShot * input.powerRatio : input.speed
+    const p = applyAssist({ speed, pitchDeg, yawDeg: input.yawDeg }, from, aim, assist)
+    p.yawDeg += input.extraYawDeg ?? 0
     const vel = launchVelocity(from, aim, p)
     this.sim = createBall(from, vel)
     const ideal = idealSpeed(from, aim, p.pitchDeg)

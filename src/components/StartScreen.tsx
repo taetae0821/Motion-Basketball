@@ -124,6 +124,14 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
             <input type="checkbox" checked={settings.offHandAim} onChange={(e) => set('offHandAim', e.target.checked)} />
             {offHand}으로 조준(좌우·아치) 조절
           </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.guideRequired}
+              onChange={(e) => set('guideRequired', e.target.checked)}
+            />
+            슛할 때 {offHand} 받치기 필수 (떨어져 있으면 옆으로 빠짐)
+          </label>
           <div className="field">
             <span>슛 보정</span>
             <div className="seg">
@@ -200,8 +208,9 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
                     젖혀 둡니다.
                   </li>
                   <li>
-                    <b>머리 위에서 손목을 앞으로 탁 꺾으면</b> 슛! 팔 동작은 무시하고 손목만 봅니다. 손목을 빠르게
-                    꺾을수록 멀리 날아가고, 머리 아래에서 꺾으면 슛이 되지 않습니다.
+                    <b>머리 위에서 손목을 앞으로 탁 꺾으면</b> 슛! 팔 동작은 무시하고 손목만 봅니다. 손목을 꺾는
+                    속도로 파워를 정해요: 평소 속도면 딱 맞고, 더 빠르면 길게, 느리면 짧게 갑니다. 머리 아래에서 꺾으면
+                    슛이 되지 않습니다.
                   </li>
                   {settings.offHandAim ? (
                     <li>
@@ -210,6 +219,12 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
                     </li>
                   ) : (
                     <li>방향과 아치는 정면·기본값으로 고정됩니다.</li>
+                  )}
+                  {settings.guideRequired && (
+                    <li>
+                      조준을 맞춘 뒤 <b>{offHand}을 공(오른손 옆)에 붙이면</b> 조준이 고정됩니다. 슛하는 순간 {offHand}이
+                      떨어져 있으면 공이 옆으로 빠집니다.
+                    </li>
                   )}
                   <li>
                     <b>카메라 보정 › 손목 학습</b>에서 내 스냅을 기록하면 내 동작에 맞게 판정 기준과 힘이 맞춰집니다.
