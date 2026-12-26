@@ -9,6 +9,9 @@ import type { WebcamSession } from '../tracking/webcamSession'
 import { AIM_ARC_LIMIT, AIM_YAW_LIMIT, type Aim } from '../tracking/wristSnap'
 import { CameraPreview } from './CameraPreview'
 import { CameraStatus } from './CameraStatus'
+import { devHandPose, NO_HANDS, trackedHandPoses } from './handPoses'
+import { DEFAULT_HAND_VIEW } from '../game/virtualHand'
+import type { Vec3 } from '../lib/vec'
 
 interface Props {
   session: WebcamSession
@@ -193,6 +196,17 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
     [fire, say],
   )
 
+  /** camera parameters for placing the virtual hands */
+  const handView = useCallback(() => {
+    const e = engineRef.current
+    return e ? { ...DEFAULT_HAND_VIEW, fovDeg: e.cameraFov, aspect: e.cameraAspect } : DEFAULT_HAND_VIEW
+  }, [])
+  const updateHands = useCallback((h: { shooting: Vec3[] | null; guide: Vec3[] | null }) => {
+    const show = settingsRef.current.showHands
+    const p = show ? h : NO_HANDS
+    engineRef.current?.setHandPoses(p.shooting, p.guide)
+  }, [])
+
   // webcam input
   useEffect(() => {
     if (isDev) return
@@ -200,6 +214,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
     let lastUi = 0
     return session.subscribe((u) => {
       handleFrame(u.analysis.frame)
+      updateHands(trackedHandPoses(u, handView()))
       const now = performance.now()
       if (now - lastUi > 150) {
         lastUi = now
@@ -209,7 +224,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
         )
       }
     })
-  }, [isDev, session, handleFrame])
+  }, [isDev, session, handleFrame, handView, updateHands])
 
   // dev mouse + keyboard input
   useEffect(() => {
@@ -219,6 +234,10 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
     const loop = () => {
       raf = requestAnimationFrame(loop)
       handleFrame(mouse.frame(performance.now()))
+      {
+        const { nx, ny } = mouse.pointer
+        updateHands(devHandPose(nx, ny, settingsRef.current.hand, mouse.isDown, handView()))
+      }
       const k = kbRef.current
       if (k?.state.charging) setKb({ ...k.state, power: k.livePower() })
     }
@@ -238,7 +257,7 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
       keyboard.dispose()
       kbRef.current = null
     }
-  }, [isDev, handleFrame, fire])
+  }, [isDev, handleFrame, fire, handView, updateHands])
 
   const togglePause = useCallback(() => {
     const engine = engineRef.current
@@ -417,6 +436,10 @@ export function PlayScreen({ session, settings, onChange, onExit }: Props) {
                 onChange={(e) => set('showSkeleton', e.target.checked)}
               />
               관절
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.showHands} onChange={(e) => set('showHands', e.target.checked)} />
+              가상 손
             </label>
           </div>
         </div>

@@ -72,6 +72,11 @@ export class DevMouseInput {
     return this.down
   }
 
+  /** pointer position inside the element (0..1, screen orientation) */
+  get pointer() {
+    return { nx: this.nx, ny: this.ny }
+  }
+
   get hovering() {
     return this.inside
   }

@@ -25,6 +25,8 @@ export interface Settings {
   assist: AssistName
   showPreview: boolean
   showSkeleton: boolean
+  /** draw the tracked hands as virtual 3D hands in the game view */
+  showHands: boolean
   calibration: ShotCalibration
   pinchClose: number
   pinchOpen: number
@@ -58,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assist: 'normal',
   showPreview: true,
   showSkeleton: true,
+  showHands: true,
   calibration: { ...DEFAULT_CALIBRATION },
   pinchClose: DEFAULT_PINCH.closeThreshold,
   pinchOpen: DEFAULT_PINCH.openThreshold,
@@ -113,6 +116,7 @@ export function loadSettings(): Settings {
       assist: raw.assist && raw.assist in ASSIST_LEVELS ? raw.assist : d.assist,
       showPreview: raw.showPreview ?? d.showPreview,
       showSkeleton: raw.showSkeleton ?? d.showSkeleton,
+      showHands: raw.showHands ?? d.showHands,
       calibration: {
         referenceSpeed: num(c.referenceSpeed, DEFAULT_CALIBRATION.referenceSpeed, 0.5, 30),
         sensitivity: num(c.sensitivity, DEFAULT_CALIBRATION.sensitivity, 0.3, 3),

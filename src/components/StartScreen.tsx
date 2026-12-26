@@ -158,6 +158,10 @@ export function StartScreen({ settings, onChange, onStart, onCalibrate }: Props)
             />
             관절·손가락 표시
           </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.showHands} onChange={(e) => set('showHands', e.target.checked)} />
+            게임 화면에 가상 손 표시 (내 손 동작을 그대로 따라 움직임)
+          </label>
         </section>
 
         <section className="card wide">

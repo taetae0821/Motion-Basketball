@@ -19,6 +19,8 @@ import {
   type Hoop,
 } from './physics'
 
+import { HandRig, palmBallPoint } from './virtualHand'
+
 export type BallPhase = 'ready' | 'held' | 'flying' | 'resolving'
 
 export interface ShotInput {
@@ -222,6 +224,8 @@ export class GameEngine {
   private npcBall: Vec3 | null = null
   private dribbleT = -1
   private ballVisible = true
+  /** first-person virtual hands (children of the camera) */
+  private handRigs: { shooting: HandRig; guide: HandRig }
   phase: BallPhase = 'ready'
   paused = false
   private container: HTMLElement
@@ -259,6 +263,16 @@ export class GameEngine {
 
     this.buildArena()
     this.scene.add(this.arena)
+    // virtual hands live in camera space
+    this.scene.add(this.camera)
+    const skin = this.track(
+      new THREE.MeshStandardMaterial({ color: '#e3a982', roughness: 0.6, metalness: 0, side: THREE.DoubleSide }),
+    )
+    this.handRigs = {
+      shooting: new HandRig(skin, (o) => this.track(o)),
+      guide: new HandRig(skin, (o) => this.track(o)),
+    }
+    this.camera.add(this.handRigs.shooting.group, this.handRigs.guide.group)
     const fig = this.buildFigure()
     this.opponent = fig.group
     this.opponentParts = fig
@@ -482,6 +496,33 @@ export class GameEngine {
     for (const m of mats) m.opacity = o.ghost ? 0.45 : 1
   }
 
+  /**
+   * First-person hands from tracking, as 21 points each in camera space (see handToCamera).
+   * null hides that hand.
+   */
+  setHandPoses(shooting: Vec3[] | null, guide: Vec3[] | null) {
+    this.handRigs.shooting.update(shooting)
+    this.handRigs.guide.update(guide)
+  }
+
+  get cameraFov() {
+    return this.camera.fov
+  }
+
+  get cameraAspect() {
+    return this.camera.aspect
+  }
+
+  /** World position of a ball held in the virtual shooting hand, or null without a hand. */
+  private ballInHand(): Vec3 | null {
+    const pts = this.handRigs.shooting.points
+    if (!pts) return null
+    const local = palmBallPoint(pts, BALL_RADIUS)
+    this.camera.updateMatrixWorld()
+    const v = this.camera.localToWorld(new THREE.Vector3(local.x, local.y, local.z))
+    return { x: v.x, y: v.y, z: v.z }
+  }
+
   /** Ball held or dribbled by the computer, in court coordinates (null = the player's ball). */
   setNpcBall(p: Vec3 | null) {
     this.npcBall = p
@@ -603,6 +644,12 @@ export class GameEngine {
       this.shadowBlob.position.set(this.side * 0.3, 0.005, -1.3)
       return
     }
+    const inHand = this.phase === 'held' ? this.ballInHand() : null
+    if (inHand) {
+      this.ballMesh.position.set(inHand.x, inHand.y, inHand.z)
+      this.shadowBlob.visible = false
+      return
+    }
     let x = r.x
     let y = r.y
     if (this.phase === 'held') {
@@ -620,11 +667,23 @@ export class GameEngine {
   /** Launches the ball. Returns false if a ball is already in the air. */
   shoot(input: ShotInput, assist: AssistLevel): boolean {
     if (this.phase === 'flying' || this.phase === 'resolving' || this.paused) return false
-    const from = releasePoint(this.side)
+    // launch from the virtual hand when it holds the ball (kept in a sensible range)
+    const hand = this.phase === 'held' ? this.ballInHand() : null
+    const from = hand
+      ? { x: clamp(hand.x, -0.6, 0.6), y: clamp(hand.y, 1.4, 2.4), z: Math.min(hand.z, -0.25) }
+      : releasePoint(this.side)
     const aim = aimPoint(this.hoop, from)
     const pitchDeg = pitchFromArc(from, this.hoop.rimCenter, input.arcDeg)
     const idealForShot = idealSpeed(from, aim, pitchDeg)
-    const speed = input.powerRatio !== undefined && idealForShot ? idealForShot * input.powerRatio : input.speed
+    // absolute speeds (keyboard, mouse, pinch) are tuned for the standard release point:
+    // keep the same ratio to the ideal speed when the ball leaves from somewhere else
+    let ratio = input.powerRatio
+    if (ratio === undefined && hand) {
+      const std = releasePoint(this.side)
+      const stdIdeal = idealSpeed(std, aimPoint(this.hoop, std), pitchFromArc(std, this.hoop.rimCenter, input.arcDeg))
+      if (stdIdeal) ratio = input.speed / stdIdeal
+    }
+    const speed = ratio !== undefined && idealForShot ? idealForShot * ratio : input.speed
     const p = applyAssist({ speed, pitchDeg, yawDeg: input.yawDeg }, from, aim, assist)
     p.yawDeg += input.extraYawDeg ?? 0
     const vel = launchVelocity(from, aim, p)

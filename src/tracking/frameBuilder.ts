@@ -17,6 +17,8 @@ export interface FrameAnalysis {
   arm: ArmEvaluation
   /** index into result.hands of the shooting hand, -1 when not found */
   handIndex: number
+  /** index into result.hands of the other (guide) hand, -1 when not found */
+  offHandIndex: number
   pinch: number | null
   /** signed wrist bend of the shooting hand (deg), null when it can't be measured */
   flex: number | null
@@ -45,6 +47,8 @@ export function analyzeFrame(
   const pinch = handIndex >= 0 ? pinchRatio(result.hands[handIndex], aspect) : null
   const flex = handIndex >= 0 ? measureFlex(result, hand, handIndex) : null
   const offArm = evaluateArm(result.pose, result.poseWorld, hand === 'right' ? 'left' : 'right', aspect, t)
+  let offHandIndex = offArm.raw ? pickHandForWrist(result.hands, offArm.raw.wrist, aspect) : -1
+  if (offHandIndex === handIndex) offHandIndex = -1
   const body = bodyMeasures(result.pose, hand, aspect)
   const problem = !arm.ok ? ISSUE_MESSAGES[arm.issues[0]] : pinch === null ? HAND_MISSING_MESSAGE : null
   return {
@@ -60,6 +64,7 @@ export function analyzeFrame(
     },
     arm,
     handIndex,
+    offHandIndex,
     pinch,
     flex,
     offArm,

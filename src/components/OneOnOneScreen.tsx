@@ -18,6 +18,9 @@ import { GUIDE_MISS_MESSAGE, ShotController, type TrackingFrame } from '../track
 import type { WebcamSession } from '../tracking/webcamSession'
 import { CameraPreview } from './CameraPreview'
 import { CameraStatus } from './CameraStatus'
+import { devHandPose, NO_HANDS, trackedHandPoses } from './handPoses'
+import { DEFAULT_HAND_VIEW } from '../game/virtualHand'
+import type { Vec3 } from '../lib/vec'
 
 interface Props {
   session: WebcamSession
@@ -283,6 +286,17 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
     }
   }, [handleEvents])
 
+  /** camera parameters for placing the virtual hands */
+  const handView = useCallback(() => {
+    const e = engineRef.current
+    return e ? { ...DEFAULT_HAND_VIEW, fovDeg: e.cameraFov, aspect: e.cameraAspect } : DEFAULT_HAND_VIEW
+  }, [])
+  const updateHands = useCallback((h: { shooting: Vec3[] | null; guide: Vec3[] | null }) => {
+    const show = settingsRef.current.showHands
+    const p = show ? h : NO_HANDS
+    engineRef.current?.setHandPoses(p.shooting, p.guide)
+  }, [])
+
   // webcam input
   useEffect(() => {
     if (isDev) return
@@ -298,13 +312,14 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
       if (dribbler.current.update(f.wristY ?? null, f.t)) inp.dribbles++
       inp.handsUp = handsUp(f.arm, f.offArm ?? null)
       handleFrame(f)
+      updateHands(trackedHandPoses(u, handView()))
       const now = performance.now()
       if (now - lastUi > 150) {
         lastUi = now
         setProblem((p) => (p === u.analysis.problem ? p : u.analysis.problem))
       }
     })
-  }, [isDev, session, handleFrame])
+  }, [isDev, session, handleFrame, handView, updateHands])
 
   // dev input: mouse drag shoots, A/D move, W dribble, H hands up, Space charge shot
   useEffect(() => {
@@ -339,6 +354,10 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
       inp.neutral = 0
       inp.handsUp = keys.hands ? 1 : 0
       handleFrame(mouse.frame(now))
+      {
+        const { nx, ny } = mouse.pointer
+        updateHands(devHandPose(nx, ny, settingsRef.current.hand, mouse.isDown, handView()))
+      }
     }
     raf = requestAnimationFrame(loop)
     return () => {
@@ -347,7 +366,7 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
       keys.dispose()
       keyboard.dispose()
     }
-  }, [isDev, handleFrame])
+  }, [isDev, handleFrame, handView, updateHands])
 
   const togglePause = useCallback(() => {
     const next = !pausedRef.current
@@ -470,6 +489,10 @@ export function OneOnOneScreen({ session, settings, onChange, onExit }: Props) {
                 onChange={(e) => set('showSkeleton', e.target.checked)}
               />
               관절
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.showHands} onChange={(e) => set('showHands', e.target.checked)} />
+              가상 손
             </label>
           </div>
         </div>
